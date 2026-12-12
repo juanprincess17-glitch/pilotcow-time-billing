@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: pilotcow-time
+    runtime: python
+    plan: starter
+    autoDeployTrigger: "off"
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput
+    startCommand: bash start.sh
+    disk:
+      name: records
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.14"
+      - key: PILOTCOW_RENDER
+        value: "1"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: PILOTCOW_TRANSFER_KEY
+        sync: false
