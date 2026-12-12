@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="flex title"><h1>Bank details</h1>
+{% if q.from_sheet %}<a href="?page=Review&month={{month}}&person={{person.pk}}">← Back to worksheet</a>
+{% else %}<a href="?page=Employees&month={{month}}">← Back to employees</a>{% endif %}</div>
+<section>
+<div class="client"><b class="avatar">{{person.first_name.0}}{{person.last_name.0}}</b><h2>{{person.get_full_name}}</h2></div>
+{% if bank %}
+<hr>
+<p><small>Bank name</small>{{bank.bank|default:"Not provided"}}</p>
+<p><small>Account holder</small>{{bank.holder|default:"Not provided"}}</p>
+<p><small>Account number</small>{% if not bank.account %}Not provided{% elif revealed %}<b>{{bank.account}}</b>{% else %}•••• {{bank.account|slice:"-4:"}}{% endif %}</p>
+<p><small>Branch or routing code</small>{{bank.branch|default:"Not provided"}}</p>
+{% if bank.account %}{% if revealed %}<a class="outline" href="{{r.get_full_path}}">Hide account number</a>
+{% else %}<form method="post">{% csrf_token %}<button name="action" value="reveal">Show account number</button></form>{% endif %}{% endif %}
+{% else %}<p>No bank details saved. The employee can add them in Profile → Edit profile.</p>{% endif %}
+</section>
+<small>Private demo · Use fictional bank details only. Anyone with demo admin access can view this information.</small>
+{% endblock %}

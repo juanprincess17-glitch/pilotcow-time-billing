@@ -1,0 +1,125 @@
+import json
+from django.conf import settings
+from django.http import HttpResponse
+from django import forms
+from django.contrib.auth.password_validation import validate_password
+from .models import Client, User, Preferences, duration
+
+
+from .models import Profile
+
+
+class EmployeeForm(forms.ModelForm):
+    monthly_fee = forms.DecimalField(
+        label="Monthly fee (PHP)",
+        required=False,
+        min_value=0,
+        max_digits=10,
+        decimal_places=2,
+    )
+    extra = forms.DecimalField(
+        label="Overtime (PHP/hour)",
+        required=False,
+        min_value=0,
+        max_digits=10,
+        decimal_places=2,
+    )
+
+    clients = forms.ModelMultipleChoiceField(
+        queryset=Client.objects.all(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+    )
+    password = forms.CharField(
+        widget=forms.PasswordInput,
+        required=False,
+        label="Set password to enable sign-in",
+    )
+
+    class Meta:
+        model = User
+        fields = ["first_name", "last_name", "username", "clients", "password"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for key in ["first_name", "last_name"]:
+            self.fields[key].required = True
+        self.fields["username"].help_text = ""
+        if self.instance.pk:
+            profile = Profile.objects.filter(user=self.instance).first()
+            if profile:
+                for key in ("monthly_fee", "extra"):
+                    self.initial[key] = getattr(profile, key)
+            self.fields["clients"].initial = self.instance.client_set.all()
+
+    def clean_password(self):
+        value = self.cleaned_data.get("password")
+        if value:
+            validate_password(value, self.instance)
+        return value
+
+
+def save_employee(form):
+    # Password is excluded from the model update until it has been hashed.
+    old = User.objects.get(pk=form.instance.pk) if form.instance.pk else None
+    user = form.save(commit=False)
+    if form.cleaned_data["password"]:
+        user.set_password(form.cleaned_data["password"])
+        user.is_active = True
+    elif old:
+        user.password = old.password
+    else:
+        user.is_active = False
+        user.set_unusable_password()
+    user.save()
+    Profile.objects.update_or_create(
+        user=user,
+        defaults={k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra")},
+    )
+    user.client_set.set(form.cleaned_data["clients"])
+
+
+RecipientForm = forms.modelform_factory(
+    Preferences, fields=["recipient"], labels={"recipient": "Worksheet email recipient"}
+)
+
+
+def rollup(entries):
+    data = {}
+    for e in entries:
+        data[e.client.name] = data.get(e.client.name, 0) + e.minutes
+    peak = max(data.values(), default=1)
+    return [
+        (k, duration(n), round(100 * n / peak))
+        for k, n in sorted(data.items(), key=lambda x: -x[1])
+    ]
+
+
+def sample_sheets():
+    return []
+
+def send_worksheet(user, month, recipient, response):
+    from django.core.mail import EmailMessage as Mail
+
+    message = Mail(
+        f"{user.get_full_name()} — {month} worksheet",
+        f"Attached is my worksheet for {month}.\n{user.get_full_name()}",
+        to=[recipient],
+    )
+    message.attach(f"Worksheet-{month}.pdf", response.content, "application/pdf")
+    return message.send()
+
+
+def send_invoice(invoice, recipient):
+    from django.core.mail import EmailMessage
+    from . import pdf
+
+    message = EmailMessage(
+        f"PilotCow invoice {invoice.number}",
+        f"Attached is invoice {invoice.number} for {invoice.currency} {invoice.total}.",
+        to=[recipient],
+    )
+    message.attach(
+        invoice.number + ".pdf", pdf.invoice(invoice, False).content, "application/pdf"
+    )
+    return message.send()

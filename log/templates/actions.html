@@ -1,0 +1,4 @@
+<button class="outline preview" type="button" data-owner="{{s.owner_id}}" data-url="?page={{page}}&month={{month}}{% if inv %}&invoice={{inv.pk}}{% elif s %}&person={{s.owner_id}}{% endif %}&pdf">Preview</button>
+{% if page != "Review" %}<a class="outline" href="?page={{page}}&month={{month}}{% if inv %}&invoice={{inv.pk}}{% endif %}&pdf">Download PDF</a>{% endif %}
+{% if page != "Review" %}<button type="button" class="send" data-owner="{{s.owner_id}}">Send</button>{% endif %}
+{% if inv %}<small id="save-note" hidden>Save changes to preview or download the updated invoice.</small>{% endif %}

@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block content %}
+<section class="login"><form method="post" enctype="multipart/form-data">{% csrf_token %}
+{% if key %}
+<h2>Encrypted backup</h2><p>Stop all timers first. Save this key in a password manager before downloading. Each visit generates a new key. Anyone with both the key and file can read all records.</p>
+<label>Transfer key<input readonly onclick="this.select()" name="key" value="{{key}}"></label>
+<p><label>Confirm admin password<input type="password" name="password" required autocomplete="current-password"></label></p>
+<button>Download encrypted backup</button>
+{% else %}
+<h2>Set up PilotCow</h2><p>Choose the encrypted backup matching the transfer key in Render. This page closes after the first successful import.</p>
+<input type="file" name="backup" required accept=".pcbackup"><button>Restore workspace</button>
+{% endif %}</form></section>
+{% endblock %}

@@ -1,0 +1,644 @@
+from datetime import date, datetime, timedelta
+from collections import defaultdict
+
+from django import forms
+from django.db import transaction
+from django.views.decorators.cache import never_cache
+from django.db.models import F
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import render, redirect, get_object_or_404 as get
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.http import Http404
+from django.forms import modelform_factory
+from .models import *
+from . import timer
+from . import pdf, team, clickup, finance, overview
+
+ClientForm = modelform_factory(
+    Client,
+    fields="__all__",
+    widgets={"members": forms.CheckboxSelectMultiple},
+    labels={
+        "increment": "Round up per entry (minutes, 0 = exact)",
+        "rate": "Hourly rate",
+        "hour_limit": "Monthly hour limit (blank for none)",
+        "limit_billable": "Count only billable time toward limit",
+        "whatsapp": "WhatsApp number with country code",
+        "address": "Billing address",
+    },
+)
+InvoiceForm = modelform_factory(
+    Invoice,
+    fields=["issued", "sender", "tax_id", "recipient", "tax", "notes"],
+    widgets={"issued": forms.DateInput(attrs={"type": "date"})},
+    labels={"tax": "Tax %", "issued": "Issue date", "recipient": "Bill to"},
+)
+class EntryForm(forms.ModelForm):
+    class Meta:
+        model = Entry
+        fields = ["date", "client", "task", "billable", "link"]
+
+    def clean_link(self):
+        link = self.cleaned_data["link"]
+        if link and not link.lower().startswith(("https://", "http://")):
+            raise forms.ValidationError("Enter an HTTP or HTTPS work link.")
+        return link
+
+
+LineForm = modelform_factory(Line, fields=["description", "rate"])
+
+
+def check(ok, error):
+    if not ok:
+        raise ValueError(error)
+
+
+def validate(form):
+    if not form.is_valid():
+        raise ValueError(" ".join(f"{k}: {v[0]}" for k, v in form.errors.items()))
+    return form.save(commit=False)
+
+
+def eligible(c, month):
+    return Entry.objects.filter(
+        sheet__status="Approved", sheet__month=month, client=c, billable=True, line=None
+    ).order_by("date", "pk")
+
+
+def change(r, month, clients):
+    p = r.POST
+    action = p["action"]
+    u = r.user
+    if action in ("stop_timer", "cancel_timer"):
+        return timer.finish(r, clients)
+    if action == "start_timer":
+        data = p.copy()
+        data["date"] = date.today()
+        form = EntryForm(data)
+        form.fields["client"].queryset = clients
+        entry = validate(form)
+        return timer.start(r, entry)
+    if action == "log":
+        old = get(Entry, pk=int(p["id"]), sheet__owner=u) if p.get("id") else None
+        before = (
+            f"{old.date} {old.client} {old.task} {old.time} billable={old.billable} {old.link}"
+            if old
+            else ""
+        )
+        f = EntryForm(p, instance=old)
+        f.fields["client"].queryset = clients
+        e = validate(f)
+        if not old and p.get("timer"):
+            e.source_id = clickup.verified(u, e.link, p["timer"])
+            check(
+                not Entry.objects.filter(source_id=e.source_id).exists(),
+                "This timer has already been imported.",
+            )
+        elif not old and e.link.rstrip("/") == "https://app.clickup.com/t/pc-demo-01":
+            e.source_id = f"sample:{u.pk}:pc-demo-01"
+            check(
+                not Entry.objects.filter(source_id=e.source_id).exists(),
+                "This sample ClickUp timer was already added.",
+            )
+        day = e.date
+        month = day.strftime("%Y-%m")
+        check(1900 <= day.year <= 9998, "Choose a valid year.")
+        check(not old or old.sheet.month == month, "Keep edits in the same month.")
+        h, mins = int(p["hours"] or 0), int(p["minutes"] or 0)
+        check(
+            0 <= h <= 24 and 0 <= mins < 60 and 0 < h * 60 + mins <= 1440,
+            "Enter between 1 minute and 24 hours.",
+        )
+        e.minutes = h * 60 + mins
+        s, _ = Sheet.objects.get_or_create(owner=u, month=month)
+        check(s.status != "Approved", "Approved months are locked.")
+        why = p.get("reason", "").strip()
+        check(not old or why, "Include an edit reason.")
+        if s.status == "Submitted":
+            s.status = "Draft"
+            s.save()
+            messages.info(r, "Month changed. Submit again for review.")
+        e.sheet = s
+        if e.client.method == "Internal":
+            e.billable = False
+        e.save()
+        Event.objects.create(
+            sheet=s,
+            actor=u,
+            detail=f"#{e.pk} {before} → {day} {e.client} {e.task} {e.time} billable={e.billable} {e.link} {why}",
+        )
+        if e.client.method == "Internal":
+            messages.success(r, f"Saved as non-billable because {e.client} is internal.")
+        else:
+            messages.success(r, "Saved as billable." if e.billable else "Saved as non-billable.")
+        return f"/?page=Time&month={month}&day={day}"
+    if action == "submit":
+        timer.check_month(u, month)
+        s = get(Sheet, owner=u, month=month)
+        check(
+            s.status in ("Draft", "Returned") and s.entry_set.exists(),
+            "Month cannot be submitted.",
+        )
+        status = "Submitted"
+        why = ""
+    else:
+        if not u.is_staff:
+            raise PermissionDenied
+        if action == "exchange":
+            rate_form = overview.RateForm(p)
+            check(
+                rate_form.is_valid(),
+                "Enter a valid currency and positive units per US dollar.",
+            )
+            ExchangeRate.objects.update_or_create(
+                month=month,
+                currency=rate_form.cleaned_data["currency"],
+                defaults={"units": rate_form.cleaned_data["units"]},
+            )
+            messages.success(
+                r, "Reporting rate updated. Invoice amounts are unchanged."
+            )
+            return f"/?page=Clients&month={month}"
+        if action in ("pay_sheet", "pay_invoice"):
+            finance.payment(u, p, month)
+            return r.get_full_path()
+        if action in ("approve", "return", "reopen"):
+            s = get(Sheet, pk=int(p["id"]), month=month)
+            if action == "approve":
+                timer.check_month(s.owner, month)
+            check(
+                s.status == ("Approved" if action == "reopen" else "Submitted"),
+                "Review status changed.",
+            )
+            check(
+                not s.paid_at,
+                "Mark the payment pending before reopening this worksheet.",
+            )
+            why = p.get("reason", "").strip()
+            check(action == "approve" or why, "A reason is required.")
+            check(
+                not s.entry_set.filter(line__isnull=False).exists(),
+                "This month has reserved or issued lines. Discard pending drafts first. Issued time stays locked.",
+            )
+            status = "Approved" if action == "approve" else "Returned"
+        elif action == "client":
+            c = get(Client, pk=int(p["id"])) if p.get("id") else None
+            old = c.method if c else None
+            c = validate(f := ClientForm(p, instance=c))
+            check(
+                c.rate >= 0 and (c.method != "Hourly" or c.rate > 0),
+                "Set a positive hourly rate.",
+            )
+            check(
+                not old or old == c.method or not c.entry_set.exists(),
+                "Billing method is locked once time is logged. Create a new client profile to switch methods.",
+            )
+            check(
+                c.hour_limit is None or c.hour_limit > 0,
+                "Enter a positive limit or leave it blank.",
+            )
+            c.whatsapp = c.whatsapp.replace(" ", "").lstrip("+").replace("-", "")
+            check(
+                not c.whatsapp
+                or (
+                    c.whatsapp.isascii()
+                    and c.whatsapp.isdigit()
+                    and 7 <= len(c.whatsapp) <= 15
+                ),
+                "Use a WhatsApp number including country code.",
+            )
+            c.name = c.name.strip()
+            check(c.name, "Enter a client name.")
+            c.save()
+            f.save_m2m()
+            # Preserve priced lines until the admin explicitly accepts repricing.
+            mismatched = Invoice.objects.filter(client=c, number__isnull=True).exclude(
+                currency=c.currency
+            )
+            mismatched.exclude(line__rate__gt=0).update(
+                currency=c.currency, revision=F("revision") + 1
+            )
+            if mismatched.exists():
+                messages.info(
+                    r,
+                    f"Open each priced draft to review its rates before switching to {c.currency}.",
+                )
+            return f"/?page=Clients&month={month}&client={c.pk}"
+        elif action == "create":
+            c = get(Client, pk=int(p["client"]))
+            entries = list(eligible(c, month))
+            check(
+                c.method == "Flat fee" or (c.method == "Hourly" and entries),
+                "No approved, unreserved billable time.",
+            )
+            inv = Invoice.objects.create(
+                client=c,
+                month=month,
+                method=c.method,
+                currency=c.currency,
+                issued=date.today(),
+                recipient=f"{c.name} {c.address}",
+            )
+            if c.method == "Hourly":
+                for e in entries:
+                    step = c.increment or 1
+                    Line.objects.create(
+                        invoice=inv,
+                        entry=e,
+                        minutes=((e.minutes + step - 1) // step) * step,
+                        rate=c.rate,
+                        description=f"{e.date} · {e.task}",
+                    )
+            else:
+                check(
+                    not Invoice.objects.filter(client=c, month=month, method=c.method)
+                    .exclude(pk=inv.pk)
+                    .exists(),
+                    "Retainer already exists this month.",
+                )
+                Line.objects.create(
+                    invoice=inv, description=f"{month} · Monthly retainer", rate=0
+                )
+            return f"/?page=Invoices&month={month}&invoice={inv.pk}"
+        elif action in ("save", "discard", "finalize", "refresh_currency"):
+            inv = get(Invoice, pk=int(p["id"]), number=None)
+            if action == "discard":
+                inv.delete()
+                return f"/?page=Invoices&month={month}"
+            if p.get("revision") != str(inv.revision):
+                raise ValueError(
+                    "Draft updated in another tab. Review the latest saved version."
+                )
+            if action == "refresh_currency":
+                check(
+                    inv.currency != inv.client.currency, "The currency already matches."
+                )
+                inv.currency = inv.client.currency
+                inv.line_set.update(
+                    rate=inv.client.rate if inv.method == "Hourly" else 0
+                )
+                inv.revision += 1
+            elif action == "save":
+                inv.revision += 1
+                inv = validate(InvoiceForm(p, instance=inv))
+                check(0 <= inv.tax <= 100, "Enter a tax percentage between 0 and 100.")
+                for l in inv.line_set.all():
+                    if p.get(f"exclude{l.pk}") and l.entry_id:
+                        l.delete()
+                        continue
+                    line = validate(LineForm(p, prefix=str(l.pk), instance=l))
+                    check(line.rate >= 0, "Rates must be nonnegative.")
+                    line.save()
+                check(
+                    inv.line_set.exists(),
+                    "Keep at least one line or discard this draft.",
+                )
+            else:
+                check(
+                    inv.currency == inv.client.currency,
+                    "Update the draft currency before finalizing.",
+                )
+                check(inv.total > 0, "Save a positive amount before finalizing.")
+                inv.number = f"PC-{inv.issued.year}-{inv.pk:05}"
+            inv.save()
+            return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
+        else:
+            raise Http404
+    s.status = status
+    s.save()
+    Event.objects.create(sheet=s, actor=u, detail=f"{action} {why}")
+    return f'/?page={"Worksheets" if action=="submit" else "Review"}&month={month}'
+
+
+def total(entries):
+    return duration(sum(e.minutes for e in entries))
+
+
+@never_cache
+@login_required
+def home(r):
+    q = r.GET
+    u = r.user
+    today = date.today()
+    page = q.get("page", "Dashboard" if u.is_staff else "Time")
+    nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
+        ["Employees", "Review", "Invoices"] if u.is_staff else []
+    )
+    nav.append("Profile")
+    if page not in nav:
+        raise PermissionDenied
+    try:
+        first = datetime.strptime(
+            q.get("month", today.strftime("%Y-%m")), "%Y-%m"
+        ).date()
+        if not 1900 <= first.year <= 9998:
+            raise Http404
+        day = (
+            date.fromisoformat(q["day"])
+            if "day" in q
+            else today if today.replace(day=1) == first else first
+        )
+        if day.replace(day=1) != first:
+            day = first
+        cid = int(q.get("client", 0))
+        iid = int(q.get("invoice", 0))
+        edit = int(q.get("edit", 0))
+    except ValueError:
+        raise Http404
+    month = first.strftime("%Y-%m")
+    prev = first - timedelta(days=1)
+    nxt = (first + timedelta(days=32)).replace(day=1)
+    clients = Client.objects.order_by("pk")
+    if not u.is_staff:
+        clients = clients.filter(members=u)
+    running = timer.active(u)
+    if running:
+        elapsed = int((timer.timezone.now() - running.started).total_seconds())
+    profile = Profile.objects.filter(user=u).first() or Profile(user=u)
+    if page == "Profile":
+        bank = finance.bank(profile)
+        editing = (
+            r.method == "POST"
+            or "edit_profile" in q
+            or not (profile.title or profile.bio or profile.photo or bank)
+        )
+        profile_form = finance.ProfileForm(
+            r.POST if r.method == "POST" else None,
+            r.FILES if r.method == "POST" else None,
+            instance=profile,
+            initial=bank,
+        )
+        if r.method == "POST" and profile_form.is_valid():
+            profile_form.save()
+            messages.success(r, "Profile saved.")
+            return redirect(f"/?page=Profile&month={month}")
+        return render(r, "home.html", locals())
+    if page == "Employees":
+        people = User.objects.filter(is_staff=False).order_by("first_name")
+        person = (
+            get(people, pk=int(q["person"])) if q.get("person", "").isdigit() else None
+        )
+        pref = Preferences.objects.filter(pk=1).first() or Preferences(pk=1)
+        if person and "bank" in q:
+            if not u.is_staff:
+                raise PermissionDenied
+            bank = finance.bank(Profile.objects.filter(user=person).first())
+            revealed = r.method == "POST" and r.POST.get("action") == "reveal"
+            return render(r, "bank.html", locals())
+        employee_form = team.EmployeeForm(instance=person)
+        recipient_form = team.RecipientForm(instance=pref)
+        if r.method == "POST":
+            if r.POST.get("action") == "recipient":
+                recipient_form = team.RecipientForm(r.POST, instance=pref)
+                if recipient_form.is_valid():
+                    recipient_form.save()
+                    messages.success(r, "Worksheet recipient saved.")
+                    return redirect(r.get_full_path())
+            elif r.POST.get("action") == "employee":
+                employee_form = team.EmployeeForm(r.POST, instance=person)
+                if employee_form.is_valid():
+                    with transaction.atomic():
+                        team.save_employee(employee_form)
+                    messages.success(r, "Employee saved.")
+                    return redirect(f"/?page=Employees&month={month}")
+        return render(r, "home.html", locals())
+    mail_enabled = team.settings.WORKSHEET_SMTP_ENABLED
+    if page in ("Worksheets", "Review"):
+        recipient = Preferences.objects.values_list("recipient", flat=True).first()
+    if r.method == "POST" and r.POST.get("action") == "send":
+        if not mail_enabled or page not in ("Worksheets", "Invoices"):
+            raise PermissionDenied
+        try:
+            if page == "Invoices":
+                invoice = get(Invoice, pk=iid, number__isnull=False)
+                field = forms.EmailField(max_length=254)
+                try:
+                    recipient = field.clean(r.POST.get("to"))
+                except forms.ValidationError:
+                    messages.error(r, "Enter a valid recipient email address.")
+                    return redirect(r.get_full_path())
+                sent = team.send_invoice(invoice, recipient)
+            else:
+                if not recipient:
+                    raise PermissionDenied
+                owner_id = (
+                    u.pk if page == "Worksheets" else int(r.POST.get("owner") or 0)
+                )
+                owned = get(Sheet, owner_id=owner_id, month=month)
+                response = pdf.worksheet(
+                    owned.owner, first, owned, owned.entry_set.all()
+                )
+                sent = team.send_worksheet(owned.owner, month, recipient, response)
+        except OSError:
+            sent = False
+        if sent:
+            messages.success(r, "Email sent to " + recipient)
+        else:
+            messages.error(r, "Delivery failed. Check the mail settings and try again.")
+        return redirect(r.get_full_path())
+    if r.method == "POST":
+        try:
+            with transaction.atomic():
+                return redirect(change(r, month, clients))
+        except (ValueError, KeyError) as ex:
+            messages.error(r, str(ex))
+            return redirect(r.get_full_path())
+    sheets = Sheet.objects.filter(month=month)
+    sheet = sheets.filter(owner=u).first()
+    entries = Entry.objects.filter(sheet__month=month).select_related(
+        "sheet__owner", "client", "line__invoice"
+    )
+    if page == "Dashboard":
+        if not u.is_staff:
+            entries = entries.filter(sheet__owner=u)
+        bars = team.rollup(entries)
+        stats = [
+            ("Total time", total(entries)),
+            ("Billable", total(e for e in entries if e.billable)),
+            (
+                "Awaiting approval",
+                total(e for e in entries if e.sheet.status == "Submitted"),
+            ),
+        ]
+        if u.is_staff:
+            limits = [finance.usage(c, entries) for c in clients if c.hour_limit]
+            samples = team.sample_sheets()
+            team_rows = []
+            for person in User.objects.filter(is_staff=False).order_by("first_name"):
+                subset = [e for e in entries if e.sheet.owner_id == person.pk]
+                team_rows.append(
+                    (
+                        person,
+                        total(subset),
+                        total(e for e in subset if e.billable),
+                        subset[0].sheet.status if subset else "No time",
+                    )
+                )
+        entries = entries[:12]
+    elif page == "Review":
+        sheets = sheets.select_related("owner").order_by("-status", "owner__first_name")
+        if q.get("person", "").isdigit():
+            sheets = sheets.filter(owner_id=q["person"])
+            if "pdf" in q:
+                selected = get(sheets)
+                return pdf.document(
+                    pdf.worksheet(
+                        selected.owner, first, selected, selected.entry_set.all()
+                    ),
+                    q,
+                )
+        previous = Sheet.objects.filter(month__lt=month)
+        if q.get("person", "").isdigit():
+            previous = previous.filter(owner_id=q["person"])
+        older_months = (
+            previous.order_by("-month").values_list("month", flat=True).distinct()
+        )
+        paid_total = due_total = Decimal("0.00")
+        for record in sheets:
+            record.pay = finance.payroll(record)
+            if record.paid_at:
+                paid_total += Decimal(record.pay["total"])
+            elif record.status == "Approved":
+                due_total += Decimal(record.pay["total"])
+    elif page in ("Time", "Worksheets"):
+        history = Sheet.objects.filter(owner=u, month__lt=month).order_by("-month")
+        entries = entries.filter(sheet__owner=u)
+        if "pdf" in q:
+            return pdf.document(pdf.worksheet(u, first, sheet, entries), q)
+        if edit:
+            entry = get(entries, pk=edit)
+            day = entry.date
+            hours, minutes = divmod(entry.minutes, 60)
+        day_minutes = defaultdict(int)
+        for item in entries:
+            day_minutes[item.date.isoformat()] += item.minutes
+        by_day = {k: duration(v) for k, v in day_minutes.items()}
+        correction = None
+        if sheet and sheet.status == "Returned":
+            correction = (
+                sheet.event_set.filter(detail__startswith="return ")
+                | sheet.event_set.filter(detail__startswith="reopen ")
+            ).last()
+        daily = total(e for e in entries if e.date == day)
+        monthly = total(entries)
+        bill = total(e for e in entries if e.billable)
+        groups = [
+            (c, total(entries.filter(client=c)))
+            for c in Client.objects.filter(entry__in=entries).distinct()
+        ]
+    elif page == "Clients":
+        if u.is_staff and not cid and "new" not in q:
+            all_time = q.get("scope") == "all"
+            report = overview.report(clients, None if all_time else month)
+            rate_table = overview.rate_table(month)
+            rate_form = overview.RateForm()
+            return render(r, "home.html", locals())
+        client = get(clients, pk=cid) if cid else clients.first()
+        if u.is_staff:
+            form = ClientForm(instance=None if "new" in q else client)
+            form.fields["members"].label_from_instance = (
+                lambda member: member.get_full_name() or member.username
+            )
+        else:
+            entries = entries.filter(sheet__owner=u)
+        entries = entries.filter(client=client)
+        if u.is_staff and client:
+            limit = finance.usage(client, entries)
+            archive = Invoice.objects.filter(client=client).order_by("-issued", "-pk")
+            summary = finance.totals(archive, client.currency)
+        if u.is_staff and client and client.method != "Internal":
+            client_invoices = Invoice.objects.filter(
+                client=client, month=month
+            ).order_by("-pk")
+            if client.method == "Hourly":
+                ready = list(eligible(client, month))
+                ready_time = total(ready)
+                step = client.increment or 1
+                estimate = money(
+                    sum(
+                        money(
+                            client.rate * ((e.minutes + step - 1) // step) * step / 60,
+                            client.currency,
+                        )
+                        for e in ready
+                    ),
+                    client.currency,
+                )
+                waiting_sheets = (
+                    sheets.filter(entry__client=client, entry__billable=True)
+                    .exclude(status="Approved")
+                    .select_related("owner")
+                    .distinct()
+                )
+                create_available = bool(ready)
+            else:
+                create_available = not client_invoices.exists()
+        stats = [
+            ("All time", total(entries)),
+            ("Billable", total(e for e in entries if e.billable)),
+        ] + [
+            (s, total(e for e in entries if e.state == s))
+            for s in ["Submitted", "Approved", "Invoiced"]
+        ]
+        data = defaultdict(int)
+        for e in entries:
+            data[e.sheet.owner.get_full_name(), e.task] += e.minutes
+        breakdown = [(a, b, duration(n)) for (a, b), n in data.items()]
+    elif page == "Invoices":
+        invoices = Invoice.objects.filter(month=month).order_by("-pk")
+        summary = finance.totals(invoices)
+        if q.get("filter") == "pending":
+            invoices = invoices.filter(number__isnull=False, paid_at=None)
+        elif q.get("filter") == "paid":
+            invoices = invoices.filter(paid_at__isnull=False)
+        options = []
+        pending = []
+        for c in clients.exclude(method="Internal"):
+            available = list(eligible(c, month))
+            if c.method == "Flat fee":
+                if not Invoice.objects.filter(
+                    month=month, client=c, method=c.method
+                ).exists():
+                    options.append((c, "Manual retainer"))
+            elif available:
+                options.append((c, total(available)))
+            waiting = [
+                e
+                for e in entries
+                if e.client_id == c.pk and e.billable and e.sheet.status != "Approved"
+            ]
+            if c.method == "Hourly" and waiting:
+                pending.append((c, total(waiting)))
+        previous_ready = (
+            Entry.objects.filter(
+                sheet__status="Approved",
+                client__method="Hourly",
+                billable=True,
+                line=None,
+            )
+            .exclude(sheet__month=month)
+            .order_by("-sheet__month")
+            .values_list("sheet__month", flat=True)
+            .first()
+        )
+        if iid:
+            inv = get(Invoice, pk=iid)
+            month = inv.month
+            if "pdf" in q:
+                return pdf.document(pdf.invoice(inv, "preview" in q), q)
+            form = InvoiceForm(instance=inv)
+    return render(r, "home.html", locals())
+
+
+def csrf_failure(request, reason=""):
+    from django.views.csrf import csrf_failure as default_failure
+
+    # Never retry a rejected POST. A second submit can arrive after login
+    # rotates the CSRF token and the browser has accepted the new session.
+    if request.path == "/login/" and request.method == "POST":
+        if request.user.is_authenticated:
+            return redirect("/")
+        messages.info(request, "Your sign-in page expired. Please sign in again.")
+        return redirect("/login/")
+    return default_failure(request, reason=reason)

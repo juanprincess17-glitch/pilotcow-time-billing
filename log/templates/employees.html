@@ -1,0 +1,23 @@
+<section><div class="flex"><h2>Team members</h2><a class="outline" href="?page=Employees&month={{month}}&new#employee">＋ Add employee</a></div>
+{% for who in people %}<div class="person"><b class="avatar">{{who.first_name.0}}{{who.last_name.0}}</b><div>{{who.get_full_name}}<small>{{who.username}} · {% if who.is_active %}Active{% else %}Setup needed{% endif %}</small></div><div class="actions"><a class="outline" href="?page=Employees&person={{who.pk}}&month={{month}}&bank">Bank details</a><a href="?page=Employees&person={{who.pk}}&month={{month}}#employee">Edit →</a></div></div>{% endfor %}</section>
+{% if person or 'new' in q or employee_form.errors %}
+<form id="employee" class="settings" method="post">{% csrf_token %}
+<div class="flex edit-head"><div class="client"><b class="avatar">{% if person %}{{person.first_name.0}}{{person.last_name.0}}{% else %}＋{% endif %}</b><h2>{% if person %}Edit {{person.get_full_name}}{% else %}Add employee{% endif %}</h2></div><div class="actions"><a href="?page=Employees&month={{month}}">Cancel</a><button name="action" value="employee">Save employee</button></div></div>
+{{employee_form.non_field_errors}}
+<div class="settings-columns">
+<section><h2>Account</h2>
+<div class="pair"><label>First name{{employee_form.first_name}}</label><label>Last name{{employee_form.last_name}}</label></div>
+{{employee_form.first_name.errors}}{{employee_form.last_name.errors}}
+<label>Username{{employee_form.username}}</label>{{employee_form.username.errors}}
+<label>{% if person.is_active %}New password{% else %}Set password{% endif %}{{employee_form.password}}</label>{{employee_form.password.errors}}
+<small>Use at least eight characters. {% if person.is_active %}Leave blank to keep the current password.{% else %}Leave blank to keep sign-in disabled.{% endif %}</small>
+{% if person %}<p><a href="?page=Employees&person={{person.pk}}&month={{month}}&bank">View bank details →</a></p>{% endif %}
+</section>
+<div>
+<section><h2>Monthly pay</h2>
+<div class="pair"><label>Monthly fee (PHP){{employee_form.monthly_fee}}</label><label>Overtime (PHP/hour){{employee_form.extra}}</label></div>
+{{employee_form.monthly_fee.errors}}{{employee_form.extra.errors}}
+<small>The full fee covers up to 40 billable hours each month. Only time above 40 hours earns overtime.</small></section>
+<section class="assign"><h2>Assigned clients</h2>{{employee_form.clients}}{{employee_form.clients.errors}}</section>
+</div></div></form>{% endif %}
+<section><h2>Worksheet delivery</h2><form method="post">{% csrf_token %}{{recipient_form.as_p}}<button name="action" value="recipient">Save recipient</button></form></section>

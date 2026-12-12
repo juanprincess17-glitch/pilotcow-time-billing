@@ -1,0 +1,154 @@
+{% extends 'base.html' %}{% block content %}
+<div class="flex title"><h1>{% if page == 'Time' or page == 'Worksheets' %}My {% endif %}{% if page == 'Review' %}Employee worksheets{% else %}{{page}}{% endif %}</h1>
+{% if page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
+{% if page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
+{% elif page == 'Employees' %}{% include 'employees.html' %}
+{% elif page == 'Time' or page == 'Worksheets' %}
+<div class="stats">
+<div><i><svg viewBox="0 0 24 24"><use href="#Time"/></svg></i><div id="daily">{% if day == today %}Today{% else %}{{day|date:"M j"}}{% endif %}<strong>{{daily}}</strong></div></div>
+<div><i><svg viewBox="0 0 24 24"><use href="#cal"/></svg></i><div>Month total<strong>{{monthly}}</strong></div></div>
+<div><i><svg viewBox="0 0 24 24"><use href="#bill"/></svg></i><div>Billable this month<strong>{{bill}}</strong></div></div>
+</div>
+{% if sheet.status == 'Returned' %}<div class="notice">Returned for corrections · {{correction.detail}}</div>{% endif %}
+{% if page == 'Time' and sheet.status != 'Approved' %}
+<section><div class="flex"><h2>{% if entry %}Edit entry{% else %}Log time{% endif %}</h2>
+{% if not entry and not running %}<div class="segment mode">
+<button type="button" id="manualMode" aria-pressed="true">Manual</button>
+<button type="button" id="timerMode" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#Time"/></svg>Timer</button>
+</div>{% endif %}</div>
+<form method="post" id="logform">{% csrf_token %}<input type="hidden" name="id" value="{{entry.pk}}">
+<input type="hidden" name="zone" value="UTC">
+<p class="timer-help" hidden>Starts now on your local date. Stop to save to the start date, rounded to the nearest minute (minimum 1 minute).</p>
+<div class="row log">
+<label>Work date<input type="date" name="date" value="{{day|date:'Y-m-d'}}" required></label>
+<label>Client<select name="client" required><option value="">Select client</option>{% for c in clients %}<option value="{{c.pk}}" data-internal="{% if c.method == 'Internal' %}yes{% else %}no{% endif %}" {% if entry.client == c %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label>
+<label>Task description<input name="task" value="{{entry.task}}" placeholder="What did you work on?" maxlength="240" required></label>
+<label>Duration<div class="duration"><input aria-label="Hours" name="hours" type="number" inputmode="numeric" min="0" max="24" value="{{hours}}" placeholder="0">h<input aria-label="Minutes" name="minutes" type="number" inputmode="numeric" min="0" max="59" value="{{minutes}}" placeholder="00">m</div></label>
+</div>
+{% if entry %}<label>Reason for change<input name="reason" required></label>{% endif %}
+<p role="status" id="billing-note" class="notice" hidden></p>
+<div class="flex foot"><label class="toggle"><input type="checkbox" aria-describedby="billing-note" {% if entry.client.method == 'Internal' %}disabled{% endif %} name="billable" {% if not entry or entry.billable %}checked{% endif %}><span id="billing-state">Billable</span></label>
+<script>
+(()=>{
+ const form=document.getElementById('logform'), client=form.elements.client, toggle=form.elements.billable;
+ const note=document.getElementById('billing-note'), label=document.getElementById('billing-state');
+ let choice=toggle.disabled || toggle.checked;
+ function refresh(){
+   const option=client.selectedOptions[0];
+   const internal=option?.dataset.internal==='yes';
+   toggle.disabled=internal;
+   toggle.checked=!internal && choice;
+   label.textContent=toggle.checked?'Billable':'Non-billable';
+   note.hidden=!internal;
+   note.textContent=internal ? option.text+' is internal. This time counts toward total hours, but not client invoices or billable overtime.' : '';
+ }
+ client.addEventListener('change',refresh);
+ toggle.addEventListener('change',()=>{choice=toggle.checked;refresh()});
+ refresh();
+})();
+</script>
+<details class="link" {% if entry.link %}open{% endif %}><summary><svg viewBox="0 0 24 24"><path d="M10 14l4-4m-5 1-3 3a4 4 0 0 0 6 6l4-4m-1-3 3-3a4 4 0 0 0-6-6L8 8"/></svg>Work link</summary><small>Optional · Paste a link to your work from any website.</small><input type="url" aria-label="Work link" maxlength="2048" name="link" placeholder="https://…" value="{{entry.link}}">
+{% if not entry %}<button class="outline" type="button" id="lookup">Import from ClickUp</button> <button class="outline" type="button" id="sample">Try sample</button>
+<input type="hidden" name="timer"><div id="taskpreview" aria-live="polite"><p>ClickUp only · Preview completed timers for {{first|date:"F Y"}}. Live access requires a connected account. Try sample works offline.</p></div>
+<script>
+const fields=document.getElementById('logform').elements, url=fields.link, preview=document.getElementById('taskpreview');
+url.oninput=()=>{fields.timer.value='';preview.replaceChildren()};
+document.getElementById('lookup').onclick=async()=>{
+ const link=url.value.trim();
+ preview.textContent='Checking timers…';
+ try{
+ const response=await fetch('/clickup/preview/',{method:'POST',body:new URLSearchParams({link,month:"{{month}}",csrfmiddlewaretoken:fields.csrfmiddlewaretoken.value})});
+ const data=await response.json();
+ if(url.value.trim()!==link)return;
+ if(data.link)url.value=data.link;
+ preview.textContent=data.error||(!data.records.length?'No completed timers for your account in {{first|date:"F Y"}}.':'');
+ for(const timer of data.records||[]){
+ const line=document.createElement('p');
+ line.textContent=timer.date+' · '+timer.task+' · '+Math.floor(timer.minutes/60)+'h '+timer.minutes%60+'m ';
+ const use=document.createElement('button');
+ use.type='button';use.disabled=timer.used;use.textContent=timer.used?'Already added':'Use this timer';
+ use.onclick=()=>{
+ fields.timer.value=timer.token;fields.task.value=timer.task;fields.hours.value=Math.floor(timer.minutes/60);fields.minutes.value=timer.minutes%60;fields.date.value=timer.date;
+ if(timer.client)fields.client.value=[...fields.client.options].find(o=>o.text===timer.client)?.value||'';
+ fields.client.dispatchEvent(new Event('change'));
+ preview.textContent='Check the date, client and duration above, then select Add entry.';
+ };
+ line.append(use);preview.append(line);
+ }
+ }catch{preview.textContent='Preview unavailable. Retry or log manually.'}
+};
+document.getElementById('sample').onclick=()=>{url.value='https://app.clickup.com/t/pc-demo-01';url.oninput();document.getElementById('lookup').click()};
+</script>{% endif %}</details>
+{% if entry %}<a href="?page=Time&month={{month}}">Cancel</a>{% endif %}<button id="logsubmit" name="action" value="log">{% if entry %}Save changes{% else %}<span>＋</span> Add entry{% endif %}</button></div></form></section>
+{% if not entry and not running %}
+<script>
+(()=>{
+ const form=document.getElementById('logform'), manual=document.getElementById('manualMode'),timer=document.getElementById('timerMode'),save=document.getElementById('logsubmit');
+ const help=form.querySelector('.timer-help'),link=form.querySelector('.link'),summary=link.querySelector('summary'),original=summary.innerHTML,originalSave=save.innerHTML;
+ form.elements.zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
+ function mode(on){
+   manual.setAttribute('aria-pressed',!on);
+   timer.setAttribute('aria-pressed',on);
+   form.classList.toggle('timing',on);help.hidden=!on;
+   for(const key of ['date','hours','minutes','timer'])form.elements[key].disabled=on;
+   for(const id of ['lookup','sample','taskpreview'])document.getElementById(id).hidden=on;
+   summary.innerHTML=original;
+   save.value=on?'start_timer':'log';
+   save.innerHTML=on?'▶ &nbsp;Start timer':originalSave;
+   form.elements.task.placeholder=on?'What are you working on?':'What did you work on?';
+ }
+ timer.onclick=()=>mode(true);manual.onclick=()=>mode(false);
+})();
+</script>
+{% endif %}
+{{by_day|json_script:"minutes-by-date"}}
+<script>
+const totals = JSON.parse(document.getElementById('minutes-by-date').textContent);
+document.querySelector('[name=date]').onchange = function(){
+  if (!this.value) return;
+  if (!this.value.startsWith('{{month}}')) {
+    if(confirm('Switch months? This will clear the entry form.')) location='?month='+this.value.slice(0,7)+'&day='+this.value;
+    else this.value=this.defaultValue;
+    return;
+  }
+  const daily=document.getElementById('daily');
+  daily.firstChild.textContent=this.valueAsDate.toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+  daily.lastElementChild.textContent=totals[this.value]||'0h 00m';
+};
+</script>
+{% endif %}
+<section class="flush"><div class="flex pad"><h2>{% if page == 'Time' %}Time entries{% else %}{{first|date:'F'}} worksheet{% endif %}</h2><span class="pill {{sheet.status}}">{{sheet.status|default:"Draft"}}</span>
+{% if sheet %}<div class="actions">{% if page == 'Worksheets' %}{% include "actions.html" %}{% endif %}
+{% if sheet.status == 'Draft' or sheet.status == 'Returned' %}<form method="post">{% csrf_token %}<button class="outline" name="action" value="submit">Submit month →</button></form>{% endif %}</div>{% endif %}</div>
+{% include 'entries.html' %}
+{% if page == 'Worksheets' %}<div class="pad"><h3>Client subtotals</h3>{% for c,t in groups %}<p class="flex">{{c}}<b>{{t}}</b></p>{% endfor %}<hr><b class="flex">Total <span>{{monthly}}</span></b></div>{% endif %}</section>
+{% if page == 'Worksheets' and history %}<section><h2>Previous worksheets</h2>{% for old in history %}<div class="person"><a href="?page=Worksheets&month={{old.month}}">{{old.period}} · {{old.total}}</a><span class="pill {{old.status}}">{{old.status}}</span><a class="outline" href="?page=Worksheets&month={{old.month}}&pdf">Download PDF</a></div>{% endfor %}</section>{% endif %}
+{% elif page == 'Clients' %}
+<div class="flex tabs">{% if u.is_staff %}<a class="outline {% if report %}selected{% endif %}" href="?page=Clients&month={{month}}">All clients</a>{% endif %}{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Clients&month={{month}}&client={{c.pk}}">{{c}}</a>{% endfor %}{% if u.is_staff %}<a href="?page=Clients&new&month={{month}}">＋ Add client</a>{% endif %}</div>
+{% if report %}{% include 'overview.html' %}{% else %}
+{% if u.is_staff %}<details class="panel" {% if 'new' in q %}open{% endif %}><summary>{% if 'new' in q %}Add client{% else %}Configure {{client}} · {{client.method}} · {{client.currency}}{% endif %}</summary><form method="post">{% csrf_token %}{% if 'new' not in q %}<input type="hidden" name="id" value="{{client.pk}}">{% endif %}<div class="grid">{{form.as_div}}</div><button name="action" value="client">Save client</button></form></details>{% endif %}
+<div class="stats">{% for label,t in stats %}<div><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
+{% if limit %}<section><h2>Monthly hour limit</h2>{% include 'limit.html' %}</section>{% endif %}
+{% if u.is_staff and client and client.method != 'Internal' and 'new' not in q %}{% include 'client_invoice.html' %}{% include 'archive.html' %}{% endif %}
+<section><h2>{{client}} · {% if not u.is_staff %}My {% endif %}Time by task</h2>{% for person,task,t in breakdown %}<p class="flex">{{person}} · {{task}} <b>{{t}}</b></p>{% empty %}No time logged this month.{% endfor %}</section>
+<section class="flush">{% include 'entries.html' %}</section>
+{% endif %}{% elif page == 'Review' %}
+<section><h2>{{first|date:"F Y"}}</h2><div class="figures"><div>Worksheets<b>{{sheets|length}}</b></div><div>Approved and unpaid<b>PHP {{due_total}}</b></div><div>Paid<b>PHP {{paid_total}}</b></div></div><small>Demo rates · Payment tracking only. Mark paid after processing payment separately. Amounts exclude hours without a configured rate.</small></section>
+{% if q.person %}<p><a href="?page=Review&month={{month}}">← All employee worksheets</a></p>{% endif %}{% for s in sheets %}<details class="panel" {% if s.status == 'Submitted' or q.person %}open{% endif %}><summary>{{s.owner.get_full_name}} · {{s.total}} <span class="pill {{s.status}}">{{s.status}}</span>{% if s.paid_at %}<span class="pill Paid">Paid · PHP {{s.pay.total}}</span>{% elif s.status == 'Approved' %}<span class="pill Pending">Payment pending</span>{% endif %}<a class="outline direct" href="?page=Review&month={{month}}&person={{s.owner_id}}&pdf">Download PDF</a></summary>
+<div class="actions review-actions">{% include "actions.html" %}</div>{% include 'pay.html' %}{% include 'entries.html' with entries=s.entry_set.all %}
+{% if s.status == 'Submitted' or s.status == 'Approved' and not s.paid_at %}
+<form method="post" class="flex foot">{% csrf_token %}<input type="hidden" name="id" value="{{s.pk}}"><input name="reason" placeholder="Reason for return or reopening" required>
+{% if s.status == 'Submitted' %}<button class="outline" name="action" value="return">Return</button><button name="action" value="approve" formnovalidate>Approve month</button>{% else %}<button name="action" value="reopen">Reopen</button>{% endif %}</form>{% endif %}
+<details><summary>Activity history</summary>{% for e in s.event_set.all reversed %}<p>{{e.when}} · {{e.actor.get_full_name}} · {{e.detail}}</p>{% endfor %}</details></details>{% empty %}<section>No worksheets this month.</section>{% endfor %}
+{% if older_months %}<section><h2>Previous months</h2>{% for period in older_months %}<p><a href="?page=Review&month={{period}}&person={{q.person}}">{{period}} · View worksheets →</a></p>{% endfor %}</section>{% endif %}
+{% elif inv %}
+<section><div class="flex"><h2>{{inv.client}} · {{inv.number|default:'Draft'}} · {{inv.currency}}</h2><a href="?page=Invoices&month={{month}}">All invoices</a><a href="?page=Clients&month={{inv.month}}&client={{inv.client_id}}">Client time →</a></div>{% include 'invoice_payment.html' %}<div class="actions invoice-actions">{% include "actions.html" %}</div>
+{% if not inv.number %}<form method="post" id="editor">{% csrf_token %}<input type="hidden" name="id" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><div class="grid">{{form.as_div}}</div>
+{% for l in inv.line_set.all %}<div class="row lines"><label>Item<input name="{{l.pk}}-description" value="{{l.description}}" maxlength="400" required></label>{{l.hours}}<label>{% if l.entry_id %}Rate{% else %}Flat fee{% endif %}<input type="number" min="0" step=".0001" required name="{{l.pk}}-rate" value="{{l.rate|floatformat:'-4u'}}"></label><b>{{l.amount}}</b>{% if l.entry_id %}<label><input type="checkbox" name="exclude{{l.pk}}">Exclude</label>{% endif %}</div>{% endfor %}
+<div class="flex foot"><button name="action" value="save">Save &amp; recalculate</button><button class="outline" formnovalidate name="action" value="discard" onclick="return confirm('Discard this draft?')">Discard draft</button></div></form>
+{% else %}{% for l in inv.line_set.all %}<p class="flex">{{l.description}} · {{l.hours}} × {{l.rate}}<b>{{l.amount}}</b></p>{% endfor %}{% endif %}
+<hr><p>Subtotal {{inv.subtotal}} · Tax {{inv.taxes}}</p><h2>Balance due · {{inv.currency}} {{inv.balance}}</h2>
+<div class="flex">{% if not inv.number %}<form method="post">{% csrf_token %}<input name="id" type="hidden" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><button id="final" name="action" value="finalize" onclick="return confirm('Finalize and lock this invoice?')">Finalize invoice</button></form><script>document.querySelector('#editor').oninput=()=>{const b=document.querySelector('#final');b.disabled=true;b.textContent='Save before finalizing';document.querySelector('.invoice-actions').inert=true;document.querySelector('.invoice-actions').style.opacity='.45';document.querySelector('#save-note').hidden=false}</script>{% endif %}</div></section>
+{% else %}
+<section><h2>Monthly invoices</h2>{% include 'summary.html' %}<div class="flex tabs"><a href="?page=Invoices&month={{month}}">All</a><a href="?page=Invoices&month={{month}}&filter=pending">Pending</a><a href="?page=Invoices&month={{month}}&filter=paid">Paid</a></div>{% include 'invoice_list.html' %}</section>{% include 'billing.html' %}
+{% endif %}{% include "dialogs.html" %}{% endblock %}

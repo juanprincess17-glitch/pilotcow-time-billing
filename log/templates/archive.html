@@ -1,0 +1,4 @@
+<section><div class="flex"><h2>Invoice history · All months</h2><span class="pill">{{archive|length}} records</span></div>
+{% include 'summary.html' %}
+<div class="ledger"><div><h3>Bill to</h3><p>{{client.name}}<br>{{client.address}}</p><h3>Details</h3><p>{{client.method}} · {{client.currency}}{% if client.method == 'Hourly' %} {{client.rate|floatformat:'-4'}}/h{% endif %}</p>{% if client.whatsapp %}WhatsApp +{{client.whatsapp}}{% endif %}</div>
+<div>{% include 'invoice_list.html' with invoices=archive %}</div></div></section>

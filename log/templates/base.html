@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PilotCow Time &amp; Billing</title><link rel="stylesheet" href="/static/style.css?v=16"></head>
+<body class="{% if nav %}workspace{% endif %}"><svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+<symbol id="cow" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#0c826e"/><g stroke="white" stroke-width="2.2" fill="none" stroke-linecap="round"><path d="M13 13Q8 11 10 7M27 13Q32 11 30 7M12 14L5 13Q5 20 11 19M28 14L35 13Q35 20 29 19M11 24V16Q12 10 20 11Q28 10 29 16V24"/><rect x="10" y="21" width="20" height="11" rx="5.5"/><path d="M16 26v1m8-1v1M16 17v.6m8-.6v.6"/></g></symbol>
+<symbol id="Dashboard"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></symbol><symbol id="Employees"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2a7 7 0 0 1 14 0v2M16 4a4 4 0 0 1 0 8m2 3q4 1 4 6"/></symbol><symbol id="Time"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="Worksheets"><path d="M5 3h10l4 4v14H5zM9 11h6m-6 5h6M14 3v5h5"/></symbol>
+<symbol id="Clients"><path d="M3 21V6h11v15m0-11h7v11H2m5-11h3m-3 4h3m-3 4h3"/></symbol>
+<symbol id="Review"><path d="M20 11v10H3V4h12M7 11l4 4L21 4"/></symbol>
+<symbol id="Invoices"><path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6m-6 5h5"/></symbol>
+<symbol id="cal"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></symbol>
+<symbol id="bill"><path d="M16 7C14 4 7 5 7 9s10 2 10 6-7 5-10 2M12 3v18"/><circle cx="12" cy="12" r="10"/></symbol>
+<symbol id="Profile"><circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol><symbol id="pen"><path d="M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3"/></symbol>
+<symbol id="down"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+</svg>
+<header><div class="wrap flex"><div class="brand"><img width="171" src="/static/pilotcow.svg" alt="PilotCow Animation Studio"><small>TIME &amp; BILLING</small></div>
+{% if nav %}<nav>{% for n in nav %}<a class="{% if n == page %}active{% endif %}" href="/?page={{n}}&month={{month}}"><svg viewBox="0 0 24 24"><use href="#{{n}}"/></svg>{% if n == "Time" or n == "Worksheets" %}My {% endif %}{% if n == "Review" %}Employee worksheets{% else %}{{n}}{% endif %}</a>{% endfor %}</nav>
+<details class="user"><summary>{% if profile.photo %}<img class="avatar" alt="" src="data:image/jpeg;base64,{{profile.photo}}">{% else %}<b class="avatar">{{u.first_name.0}}{{u.last_name.0}}</b>{% endif %} <span>{{u.get_full_name}}<small>{% if u.is_staff %}Admin{% else %}Employee{% endif %}</small></span>⌄</summary><form method="post" action="/logout/">{% csrf_token %}<button>Sign out</button></form></details>{% endif %}</div></header>
+<main class="wrap">{% for m in messages %}<div class="notice {{m.tags}}">{{m}}</div>{% endfor %}{% if running %}{% include 'timer.html' %}{% endif %}{% block content %}{% endblock %}</main></body></html>

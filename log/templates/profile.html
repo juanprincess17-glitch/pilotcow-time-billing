@@ -1,0 +1,68 @@
+{% if not editing %}
+<div class="settings profile-settings">
+<section class="identity">
+<div class="portrait"><span>{{u.first_name.0}}{{u.last_name.0}}</span>{% if profile.photo %}<img src="data:image/jpeg;base64,{{profile.photo}}" alt="Profile photo">{% endif %}</div>
+<h2>{{u.get_full_name}}</h2><small>@{{u.username}} · {% if u.is_staff %}Admin{% else %}Employee{% endif %}</small>
+<div class="photo-controls"><a class="outline" href="?page=Profile&month={{month}}&edit_profile"><svg viewBox="0 0 24 24"><use href="#pen"/></svg>Edit profile</a></div>
+<p><a href="/password/">Change password</a>{% if u.is_staff %} · <a href="/backup/">Encrypted backup</a>{% endif %}</p>
+</section>
+<div class="settings-columns">
+<section><h2>About me</h2><p><small>Job title</small>{{profile.title|default:"Not added"}}</p><p><small>Bio</small>{{profile.bio|default:"Not added"|linebreaksbr}}</p></section>
+<section><h2>Bank details</h2>
+{% if bank %}
+<p><small>Bank name</small>{{bank.bank|default:"Not added"}}</p>
+<p><small>Account holder</small>{{bank.holder|default:"Not added"}}</p>
+<p><small>Account number</small>{% if bank.account %}•••• {{bank.account|slice:"-4:"}}{% else %}Not added{% endif %}</p>
+<p><small>Branch or routing code</small>{{bank.branch|default:"Not added"}}</p>
+{% else %}<p>No bank details added.</p>{% endif %}
+<small>Demo workspace · Use fictional bank details only.</small>
+</section></div></div>
+{% else %}
+<form class="settings profile-settings" enctype="multipart/form-data" method="post">{% csrf_token %}
+{{profile_form.non_field_errors}}{% if profile_form.errors %}<div class="notice error">Please correct the highlighted fields before saving.</div>{% endif %}
+<section class="identity">
+<div class="portrait">
+<span>{{u.first_name.0}}{{u.last_name.0}}</span>
+<img id="portrait" alt="Profile photo" {% if profile.photo %}src="data:image/jpeg;base64,{{profile.photo}}"{% else %}hidden{% endif %}>
+<button type="button" aria-label="Choose a profile photo" class="camera" onclick="document.getElementById('id_picture').click()"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
+</div>
+<h2>{{u.get_full_name}}</h2><small>@{{u.username}}</small>
+<div hidden>{{profile_form.picture}}{{profile_form.remove}}</div>
+<div class="photo-controls"><button class="outline" type="button" id="choose">Choose photo</button><button class="erase" type="button" id="erase">Remove</button></div>
+<small id="photo-status" role="status">JPG or PNG · Up to 3 MB</small>{{profile_form.picture.errors}}
+</section>
+<div class="settings-columns">
+<section><h2><svg viewBox="0 0 24 24"><use href="#Profile"/></svg>About me</h2>
+<label>Job title{{profile_form.title}}</label>{{profile_form.title.errors}}
+<label>Bio{{profile_form.bio}}</label>{{profile_form.bio.errors}}</section>
+<section><h2><svg viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Bank details</h2>
+<div class="pair"><label>Bank name{{profile_form.bank}}{{profile_form.bank.errors}}</label><label>Account holder{{profile_form.holder}}{{profile_form.holder.errors}}</label></div>
+<label>Account number{{profile_form.account}}{{profile_form.account.errors}}</label>
+<label>Branch or routing code{{profile_form.branch}}{{profile_form.branch.errors}}</label>
+<small>Use fictional data only. You and admins can view these fields.</small>
+</section></div>
+<div class="savebar"><a href="?page=Profile&month={{month}}">Cancel</a><button>Save profile</button></div></form>
+<script>
+(()=>{
+ const input=document.getElementById('id_picture'),remove=document.getElementById('id_remove'),img=document.getElementById('portrait'),choose=document.getElementById('choose'),erase=document.getElementById('erase'),status=document.getElementById('photo-status');
+ let objectURL;
+ const sync=()=>{erase.hidden=img.hidden;choose.textContent=img.hidden?'Choose photo':'Change photo'};
+ choose.onclick=()=>input.click();
+ erase.onclick=()=>{input.value='';remove.checked=true;img.hidden=true;status.textContent='Save to remove your photo.';sync()};
+ input.onchange=async()=>{
+   const file=input.files[0];if(!file)return;
+   const url=URL.createObjectURL(file),candidate=new Image();
+   try{
+     if(file.size>3145728)throw Error();
+     candidate.src=url;await candidate.decode();
+     if(candidate.width*candidate.height>16000000)throw Error();
+     if(objectURL)URL.revokeObjectURL(objectURL);
+     objectURL=url;img.src=url;img.hidden=false;remove.checked=false;
+     status.textContent='Preview · Save to update your photo.';sync();
+   }catch{URL.revokeObjectURL(url);input.value='';status.textContent='Choose a valid photo under 3 MB and 16 megapixels.'}
+ };
+ sync();
+})();
+</script>
+
+{% endif %}

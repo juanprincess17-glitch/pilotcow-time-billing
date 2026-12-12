@@ -1,0 +1,4 @@
+<section><h2>Create an invoice</h2><p>Choose approved billable hours or add a manual retainer. Each hourly draft reserves its entries.</p>
+{% for c,t in options %}<form class="person" method="post">{% csrf_token %}<input type="hidden" name="client" value="{{c.pk}}"><div>{{c}}<small>{{c.currency}} · {{t}}</small></div><button name="action" value="create">Create draft</button></form>{% empty %}<p>No new drafts available.</p>{% endfor %}
+{% if previous_ready %}<a href="?page=Invoices&month={{previous_ready}}">View approved hours in {{previous_ready}} →</a>{% endif %}</section>
+{% if pending %}<section><h2>Waiting for approval</h2><p>Employees submit their months first. Approve submitted worksheets to make these hours available.</p>{% for c,t in pending %}<p class="flex">{{c}}<b>{{t}}</b></p>{% endfor %}<a href="?page=Review&month={{month}}">Employee worksheets →</a></section>{% endif %}

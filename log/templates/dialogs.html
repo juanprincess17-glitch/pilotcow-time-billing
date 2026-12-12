@@ -1,0 +1,44 @@
+<dialog id="document" aria-label="PDF preview">
+<div class="flex toolbar"><h2>{% if inv %}Invoice{% else %}Worksheet{% endif %} preview</h2><button class="outline" type="button" onclick="this.closest('dialog').close()">Close</button></div>
+<div class="paper"><img id="page-image" alt="Document page"><p role="status"></p></div>
+<div class="flex toolbar"><div class="actions"><button class="outline" id="prior" aria-label="Previous page">‹</button><span id="counter"></span><button class="outline" id="following" aria-label="Next page">›</button></div><div class="actions"><a class="outline" id="download">Download PDF</a>{% if page != "Review" %}<button class="send">Send</button>{% endif %}</div></div>
+</dialog>
+{% if page != "Review" %}<dialog id="email" aria-label="Send PDF"><h2>Send {% if inv %}invoice{% else %}worksheet{% endif %}</h2>
+<form method="post">{% csrf_token %}<input name="owner" type="hidden">
+{% if inv and not inv.number %}<p>Finalize the invoice before emailing it.</p>
+{% else %}
+{% if inv %}<p>{{inv.number}} · {{inv.client}} · {{inv.currency}} {{inv.total}}</p><label>Recipient email<input type="email" name="to" required maxlength="254"></label>
+{% else %}<p>To {{recipient|default:"the address set under Employees"}}</p>{% endif %}
+<p>The PDF will be attached to the email.</p>
+{% if not mail_enabled %}<p class="notice">Email delivery is off in this private demo. A mail server must be configured before sending.</p>{% elif not inv and not recipient %}<p>Set the recipient under Employees first.</p>{% else %}<button name="action" value="send">Send email</button>{% endif %}
+{% endif %}
+<button type="button" class="outline" onclick="this.closest('dialog').close()">Close</button></form></dialog>{% endif %}
+<script>
+const viewer=document.querySelector('#document'),emailDialog=document.querySelector('#email'),picture=viewer.querySelector('img'),statusText=viewer.querySelector('p'),back=viewer.querySelector('#prior'),forward=viewer.querySelector('#following');
+let current=1,src,requestId=0;
+async function renderPDF(n){
+ const id=++requestId;
+ back.disabled=forward.disabled=true;
+ statusText.textContent='Loading page…';picture.hidden=true;
+ try {
+ const res=await fetch(src+'&render='+n);
+ if(!res.ok||!res.headers.get('X-Pages'))throw Error();
+ const count=Number(res.headers.get('X-Pages')),blob=await res.blob();
+ if(id!==requestId)return;
+ URL.revokeObjectURL(picture.src);picture.src=URL.createObjectURL(blob);picture.hidden=false;
+ statusText.textContent='';picture.parentElement.scrollTop=0;
+ current=n;viewer.querySelector('#counter').textContent=n+' / '+count;
+ back.disabled=n<=1;forward.disabled=n>=count;
+ }catch{statusText.textContent='Could not load the preview. Close and try again.'}
+}
+back.onclick=()=>renderPDF(current-1);forward.onclick=()=>renderPDF(current+1);
+document.querySelectorAll('.preview').forEach(button=>button.onclick=()=>{
+ src=button.dataset.url;viewer.querySelector('#download').href=src;
+ if(viewer.querySelector('.send'))viewer.querySelector('.send').dataset.owner=button.dataset.owner;
+ viewer.showModal();renderPDF(1);
+});
+document.querySelectorAll('.send').forEach(button=>button.onclick=()=>{
+ emailDialog.querySelector('[name=owner]').value=button.dataset.owner||'';
+ emailDialog.showModal();
+});
+</script>

@@ -1,0 +1,11 @@
+{% for code,fig in summary.items %}
+{% if client and code != client.currency %}<details class="past-money"><summary>Other currency · {{code}} <span>{{fig.count}} issued · {{fig.drafts}} draft{{fig.drafts|pluralize}} · {{code}} {{fig.due}} outstanding ⌄</span></summary>
+{% elif client %}<h3 class="currency-heading">{{code}} · Current billing currency</h3>{% else %}<h3 class="currency-heading">{{code}}</h3>{% endif %}
+<div class="figures currency-values">
+<div>Drafts ({{fig.drafts}})<b>{{code}} {{fig.draft}}</b></div>
+<div>Invoiced ({{fig.count}})<b>{{code}} {{fig.total}}</b></div>
+<div>Paid ({{fig.payments}})<b>{{code}} {{fig.paid}}</b></div>
+<div>Outstanding<b>{{code}} {{fig.due}}</b></div>
+</div>
+{% if client and code != client.currency %}</details>{% endif %}
+{% empty %}<p>No invoices yet.</p>{% endfor %}

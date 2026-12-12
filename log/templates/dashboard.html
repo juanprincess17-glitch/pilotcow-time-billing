@@ -1,0 +1,28 @@
+{% if not u.is_staff %}
+<section class="welcome">
+{% if profile.photo %}<img class="avatar large" src="data:image/jpeg;base64,{{profile.photo}}" alt="">{% else %}<b class="avatar large">{{u.first_name.0}}{{u.last_name.0}}</b>{% endif %}
+<div>
+<h2>Hi, {{u.get_full_name|default:u.username}}! <span aria-hidden="true">👋</span></h2>
+<p>{% if running %}Your timer is ticking for {{running.client}}. Happy creating!
+{% elif sheet.status == "Approved" %}That’s a wrap! Your {{first|date:"F"}} worksheet is approved.
+{% elif sheet.status == "Submitted" %}Your {{first|date:"F"}} worksheet is in for review. Nice work!
+{% elif sheet.status == "Returned" %}Your {{first|date:"F"}} worksheet needs a quick touch-up.
+{% elif entries %}You’ve logged <strong>{{stats.0.1}}</strong> in {{first|date:"F"}}. Keep the creativity flowing!
+{% else %}Ready to create? Start your first timer for {{first|date:"F"}}.{% endif %}</p>
+{% if profile.title or profile.bio %}<small>{{profile.title}}{% if profile.title and profile.bio %} · {% endif %}{{profile.bio}}</small>{% endif %}
+</div>
+<a class="outline" href="?page=Profile&edit_profile">Edit profile</a>
+</section>
+{% endif %}
+<div class="stats">{% for label,t in stats %}<div><i><svg viewBox="0 0 24 24"><use href="{% cycle '#Time' '#bill' '#Review' %}"/></svg></i><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
+<div class="dash">
+{% if u.is_staff %}<section><div class="flex"><h2>Employee time</h2><a href="?page=Employees&month={{month}}">Manage team →</a></div>
+{% for person,all,paid,state in team_rows %}<a class="person" href="?page={% if state == 'No time' %}Employees{% else %}Review{% endif %}&month={{month}}&person={{person.pk}}"><b class="avatar">{{person.first_name.0}}{{person.last_name.0}}</b><div>{{person.get_full_name}}<small>{{state}}</small></div><div>{{all}}<small>{{paid}} billable</small></div></a>{% endfor %}</section>{% endif %}
+<section><h2>Time by client</h2>{% for name,t,pct in bars %}<div class="chart"><div class="flex">{{name}} <b>{{t}}</b></div><div><span style="width:{{pct}}%"></span></div></div>{% empty %}<p>No time logged this month.</p>{% endfor %}<a href="?page=Clients&month={{month}}">View clients →</a></section>
+</div>
+{% if limits %}<section><h2>Monthly client limits</h2><small>Demo limits · Edit under Clients → Configure</small>{% for limit in limits %}{% include 'limit.html' %}{% endfor %}</section>{% endif %}{% if samples %}<section><div class="flex"><h2>Spreadsheet preview</h2><span class="pill Draft">Sample assignments</span></div><p>Separate from the selected month and billing. Employees rotate by row for illustration. Totals use the Real Time column.</p>
+{% for sample in samples %}<details class="sample"><summary>{{sample.title}} · {{sample.total}} <span>⌄</span></summary>
+{% for name,t in sample.mapping %}<p class="flex">{{name}}<b>{{t}}</b></p>{% endfor %}
+{% if forloop.last %}<p class="notice">September 14 shows “.3.00” in Hours. Using 3h from Real Time gives 11h 13m for images, versus 8.21 decimal hours in the sheet.</p>{% endif %}
+{% for d,kind,t,m,name in sample.rows %}<div class="flex">{{d}} · {{kind}} · {{name}} <b>{{t}}</b></div>{% endfor %}</details>{% endfor %}</section>{% endif %}
+<section class="flush"><div class="flex pad"><h2>Recent entries</h2></div>{% include 'entries.html' %}</section>
