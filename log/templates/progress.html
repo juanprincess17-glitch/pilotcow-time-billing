@@ -1,0 +1,13 @@
+{% load tz %}
+{% if progress %}
+<div class="flex" style="margin:24px 0 12px"><h3 style="margin:0">Task progress</h3><span class="pill green">{{completed}} of {{progress|length}} done</span></div>
+<div style="height:6px;background:#eee8f4;border-radius:10px"><div style="height:100%;background:#07846b;border-radius:10px;width:{% widthratio completed progress|length 100 %}%"></div></div>
+{% for item in progress %}
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #eee8f4">
+<div style="flex:1 1 165px"><strong>{{item.employee.get_full_name|default:item.employee.username}}</strong><small>{{item.note.client|default:"General"}}</small></div>
+<div style="flex:2 1 210px;overflow-wrap:anywhere">{% if item.done %}<s style="color:#626880">{{item.line}}</s>{% else %}{{item.line}}{% endif %}
+{% if item.note.day < note_day %}<small><a href="?page=Priorities&priorities={{item.note.day|date:'Y-m-d'}}">Assigned {{item.note.day|date:"M j"}}</a></small>{% endif %}</div>
+<div style="flex:0 1 145px">{% if item.done %}<span class="pill green">Completed</span>{% if item.stamp %}<small>{{item.stamp|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}{% elif item.note.day > local_day %}<span class="pill">Scheduled</span>{% else %}<span class="pill" style="color:#86520a;background:#fff1d8">Pending</span>{% endif %}</div>
+</div>
+{% endfor %}
+{% endif %}

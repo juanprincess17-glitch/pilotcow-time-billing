@@ -179,6 +179,7 @@ class Profile(m.Model):
     title = m.CharField(max_length=80, blank=True)
     bio = m.TextField(max_length=500, blank=True)
     bank_data = m.TextField(blank=True)
+    monthly_hours = m.PositiveSmallIntegerField(default=40)
     monthly_fee = m.DecimalField(max_digits=10, decimal_places=2, default=0)
     extra = m.DecimalField(max_digits=10, decimal_places=2, default=0)
 
@@ -207,3 +208,29 @@ class RunningTimer(m.Model):
     link = m.URLField(blank=True, max_length=2048)
     started = m.DateTimeField()
     work_date = m.DateField()
+
+
+class Priority(m.Model):
+    client = m.ForeignKey(Client, null=True, blank=True, on_delete=m.PROTECT)
+    link = m.URLField(max_length=2048, blank=True)
+    day = m.DateField(db_index=True)
+    recipient = m.ForeignKey(User, null=True, on_delete=m.CASCADE)
+    body = m.TextField(max_length=2000)
+
+
+class PriorityDone(m.Model):
+    completed_at = m.DateTimeField(auto_now_add=True, null=True)
+    employee = m.ForeignKey(User, on_delete=m.CASCADE)
+    priority = m.ForeignKey(Priority, on_delete=m.CASCADE)
+    task_key = m.CharField(max_length=64)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=["employee", "priority", "task_key"], name="one_priority_completion")
+        ]
+
+
+class EmployeeReminder(m.Model):
+    author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL, related_name="written_reminders")
+    employee = m.OneToOneField(User, on_delete=m.CASCADE)
+    body = m.TextField(max_length=2000)

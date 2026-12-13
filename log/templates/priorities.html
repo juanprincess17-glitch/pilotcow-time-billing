@@ -1,0 +1,109 @@
+{% if u.is_staff %}
+<section id="priorities">
+<div class="flex" style="flex-wrap:wrap;gap:12px">
+<div><h2>Daily priorities</h2><small>Tasks stay visible until checked off. Dates and times are in Manila time.</small></div>
+<form method="get" action="/#priorities" class="actions">
+<input type="hidden" name="page" value="Priorities"><input type="hidden" name="month" value="{{month}}">
+<input aria-label="Priority date" type="date" name="priorities" value="{{note_day|date:'Y-m-d'}}" required onchange="this.form.requestSubmit()">
+{% if note_day != local_day %}<a href="?page=Priorities&month={{month}}#priorities">Today</a>{% endif %}
+</form></div>
+<div id="progressPanel">{% include "progress.html" with progress=status_data.progress completed=status_data.completed %}</div>
+<script>
+setInterval(async () => {
+ if(document.hidden) return;
+ const url = new URL(location.href);
+ url.searchParams.set('progress_only','1');
+ try {
+  const response = await fetch(url,{redirect:"error",cache:"no-store"});
+  if(response.ok) document.getElementById("progressPanel").innerHTML = await response.text();
+ } catch {}
+}, 30000);
+</script>
+<h3 style="margin-top:28px">Manage tasks and reminders</h3>
+{% for key,name,rows,count,reminder in editors %}
+<details id="group-{{key}}" {% if expanded == key %}open{% endif %} style="margin-top:16px;border-top:1px solid #eee6f3;padding-top:14px">
+<summary style="cursor:pointer"><b>{{name}}</b> <span class="pill">{{count}} task{{count|pluralize}}</span>{% if reminder %} <span class="pill green">Reminder</span>{% endif %}</summary>
+{% for note,form in rows %}
+<details style="margin:12px 0 0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
+<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% else %}<b>＋ Add task</b>{% endif %}</summary>
+{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">Open task ↗</a>{% endif %}
+<form method="post" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
+{% if note %}<input type="hidden" name="priority_id" value="{{note.pk}}">{% endif %}
+<input type="hidden" name="recipient" value="{{key}}">
+<div class="pair" style="margin-top:12px">
+<label>Client (optional){{form.client}}{{form.client.errors}}</label>
+<label>Task link (optional){{form.link}}{{form.link.errors}}</label></div>
+<small>{% if key == 'team' %}Leave the client blank for everyone, or select a client to reach only assigned employees.{% else %}Only for {{name}}{% endif %}</small>
+<label style="margin:12px 0;display:block">Task description · {{note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>
+<div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Add task{% endif %}</button>
+{% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
+</form></details>
+{% endfor %}
+{% if key != "team" %}
+<form method="post" style="margin-top:18px">{% csrf_token %}
+<input type="hidden" name="recipient" value="{{key}}">
+<label><strong>Private reminder for {{name}}</strong>
+<small>Shows immediately, regardless of the task date. Stays until you update or remove it.</small>
+<textarea style="width:100%;font:inherit;resize:vertical;margin:10px 0" name="reminder" maxlength="2000" required rows="2" placeholder="Write a reminder…">{{reminder}}</textarea></label>
+<div class="actions"><button name="action" value="save_reminder">Save reminder</button>
+{% if reminder %}<button class="outline" name="action" value="remove_reminder" formnovalidate>Remove reminder</button>{% endif %}</div>
+</form>{% endif %}
+</details>
+{% endfor %}
+</section>
+{% else %}
+<style>
+.priority-row{display:flex;align-items:flex-start;gap:10px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere;font-size:15px}
+.priority-row input[type=checkbox]{flex:none;width:19px;height:19px;margin:2px 0 0;accent-color:#008369;cursor:pointer;opacity:1}
+.priority-row a{color:#4c246d;font-weight:500;text-decoration:none}
+.priority-row a span{color:#c2266f;white-space:nowrap}
+.priority-row a:hover,.priority-row a:focus-visible{text-decoration:underline;text-underline-offset:3px}
+.priority-row.saved a,.priority-row.saved span{color:#58657a;text-decoration:line-through}
+.priority-row.saved a span{display:none}
+</style>
+<div id="priorityToken" hidden>{% csrf_token %}</div>
+<div id="todayNotes" aria-live="polite">{% include "notes.html" %}</div>
+<script>
+(() => {
+ const box = document.getElementById('todayNotes');
+ let saving = false, version = 0;
+ const url = '/?page=Dashboard&notes_only=1';
+ box.addEventListener('change', async event => {
+  const input = event.target;
+  if(input.type !== 'checkbox' || saving) return;
+  saving = true;
+  version++;
+  box.querySelectorAll('input').forEach(el => el.disabled = true);
+  try {
+   const body = new URLSearchParams({action:'complete_priority', task_key:input.value,
+    csrfmiddlewaretoken:document.querySelector('#priorityToken input').value});
+   const response = await fetch(url, {method:'POST', body, redirect:'error'});
+   if(!response.ok) throw Error();
+   const html = await response.text();
+   input.disabled = false;
+   input.onclick = e => e.preventDefault();
+   input.closest('.priority-row').classList.add('saved');
+   await new Promise(resolve => setTimeout(resolve, 800));
+   box.innerHTML = html;
+  } catch {
+   input.checked = false;
+   box.querySelectorAll('input').forEach(el => el.disabled = false);
+   alert('Could not save this task. Refresh and try again.');
+  } finally { saving = false; }
+ });
+ async function refresh(){
+  if(document.hidden || saving) return;
+  const id = ++version;
+  try {
+   const response = await fetch(url, {redirect:'error',cache:'no-store'});
+   if(response.ok){
+    const html = await response.text();
+    if(version === id && box.innerHTML !== html) box.innerHTML = html;
+   }
+  } catch {}
+ }
+ setInterval(refresh,60000);
+ document.addEventListener('visibilitychange',refresh);
+})();
+</script>
+{% endif %}

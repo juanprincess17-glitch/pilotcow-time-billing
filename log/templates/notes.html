@@ -1,0 +1,24 @@
+{% if notes %}
+<section style="background:linear-gradient(110deg,#fbf6ff,#fff7fb);border-left:4px solid #c2266f">
+<div class="flex"><h2>Today’s priorities</h2><small>{{local_day|date:"D, M j"}}</small></div>
+{% for note in notes %}
+{% ifchanged note.recipient_id note.client_id note.day %}<div style="margin-top:15px"><strong style="color:#85215e">{{note.recipient_id|yesno:"For you,Team,Team"}}</strong> {% if note.client %}<span class="pill">{{note.client}}</span>{% endif %}{% if note.day < local_day %} <small style="display:inline">From {{note.day|date:"M j"}}</small>{% endif %}</div>{% endifchanged %}
+{% for key,line in note.tasks %}
+<div class="priority-row">
+<input type="checkbox" aria-label="Complete {{line}}" value="{{key}}">
+{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">{{line}}<span aria-hidden="true"> <svg viewBox="0 0 16 16" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:middle"><path d="M3 13L13 3M4 3H13V12"/></svg></span></a>{% else %}<span>{{line}}</span>{% endif %}
+</div>
+{% endfor %}
+{% endfor %}
+</section>
+{% endif %}
+{% if reminder %}
+<aside aria-label="Reminder" style="display:flex;align-items:flex-start;gap:14px;margin:22px 0">
+{% with admin=reminder.author %}
+{% if admin.profile.photo %}<img class="avatar large" style="width:48px;height:48px;object-fit:cover;flex:none" alt="{{admin.get_full_name}}" src="data:image/jpeg;base64,{{admin.profile.photo}}">
+{% else %}<b class="avatar large" style="width:48px;height:48px;flex:none">{{admin.first_name.0|default:admin.username.0}}{{admin.last_name.0}}</b>{% endif %}
+<div style="border:1px solid #eadcf5;background:linear-gradient(105deg,#f3ebff,#fff6fb);padding:15px 20px;border-radius:4px 20px 20px;min-width:0;max-width:640px">
+<h3 style="color:#652883;margin:0 0 5px;font-size:14px">Reminder · {{admin.get_full_name|default:admin.username}}</h3>{% endwith %}
+<div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55">{{reminder.body}}</div>
+</div></aside>
+{% endif %}

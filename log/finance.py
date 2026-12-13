@@ -81,7 +81,7 @@ def payroll(sheet):
         return sheet.paid_summary
     profile = Profile.objects.filter(user=sheet.owner).first() or Profile()
     minutes = sum(e.minutes for e in sheet.entry_set.all() if e.billable)
-    normal = min(minutes, 40 * 60)
+    normal = min(minutes, profile.monthly_hours * 60)
     extra = minutes - normal
     a = money(profile.monthly_fee)
     b = money(profile.extra * extra / 60)
@@ -90,6 +90,7 @@ def payroll(sheet):
         extra=duration(extra),
         hours=duration(minutes),
         monthly=True,
+        monthly_hours=profile.monthly_hours,
         extra_rate=str(profile.extra),
         base=str(a),
         bonus=str(b),

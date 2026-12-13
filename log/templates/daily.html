@@ -1,0 +1,31 @@
+<div class="stats">
+<div><i><svg viewBox="0 0 24 24"><use href="#Time"/></svg></i><div>Team total<strong>{{team_total}}</strong></div></div>
+<div><i><svg viewBox="0 0 24 24"><use href="#bill"/></svg></i><div>Billable<strong>{{team_billable}}</strong></div></div>
+<div><i><svg viewBox="0 0 24 24"><use href="#cal"/></svg></i><div>Non-billable<strong>{{team_internal}}</strong></div></div>
+</div>
+<section class="flush">
+<div class="flex pad"><div><h2>Employee hours</h2><small>{{logged}} of {{daily_rows|length}} logged time · Running timers excluded</small></div>
+{% if day != today %}<a class="outline" href="?page=Daily">Today</a>{% endif %}</div>
+{% for employee, rows, hours, billable, other in daily_rows %}
+<details style="border-top:1px solid #ece7f2">
+<summary class="pad" style="cursor:{% if rows %}pointer{% else %}default{% endif %};list-style:none">
+<div class="flex" style="flex-wrap:wrap;gap:8px">
+<div><strong>{{employee.get_full_name|default:employee.username}}</strong>
+{% if rows %}<small>{{rows|length}} entr{{rows|length|pluralize:"y,ies"}} · {{billable}} billable · {{other}} non-billable</small>
+{% else %}<small>No time logged</small>{% endif %}</div>
+<strong>{{hours}} {% if rows %}<span aria-hidden="true">⌄</span>{% endif %}</strong>
+</div></summary>
+{% if rows %}{% include 'entries.html' with entries=rows %}{% endif %}
+</details>
+{% empty %}<p class="pad">No employees yet.</p>{% endfor %}
+</section>
+<section class="flush">
+<div class="flex pad"><h2>Time by client</h2><small>{{day|date:"D, M j"}}</small></div>
+<div class="table"><table>
+<thead><tr><th>Client</th><th>Billable</th><th>Non-billable</th><th>Total</th></tr></thead>
+<tbody>
+{% for client, hours, billable, other in client_rows %}
+<tr><td><div class="client"><b class="logo c{{client.pk}}">{{client.initials}}</b>{{client.name}}</div></td><td>{{billable}}</td><td>{{other}}</td><td><strong>{{hours}}</strong></td></tr>
+{% empty %}<tr><td colspan="4">No time logged for this day.</td></tr>{% endfor %}
+{% if client_rows %}<tr><td><strong>All clients</strong></td><td>{{team_billable}}</td><td>{{team_internal}}</td><td><strong>{{team_total}}</strong></td></tr>{% endif %}
+</tbody></table></div></section>

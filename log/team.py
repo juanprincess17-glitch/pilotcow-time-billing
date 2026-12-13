@@ -10,6 +10,7 @@ from .models import Profile
 
 
 class EmployeeForm(forms.ModelForm):
+    monthly_hours = forms.IntegerField(label="Monthly billable hours", initial=40, min_value=1, max_value=744)
     monthly_fee = forms.DecimalField(
         label="Monthly fee (PHP)",
         required=False,
@@ -48,9 +49,12 @@ class EmployeeForm(forms.ModelForm):
         if self.instance.pk:
             profile = Profile.objects.filter(user=self.instance).first()
             if profile:
-                for key in ("monthly_fee", "extra"):
+                for key in ("monthly_fee", "extra", "monthly_hours"):
                     self.initial[key] = getattr(profile, key)
             self.fields["clients"].initial = self.instance.client_set.all()
+        if self.is_bound and "monthly_hours" not in self.data:
+            self.data = self.data.copy()
+            self.data["monthly_hours"] = self.initial.get("monthly_hours", 40)
 
     def clean_password(self):
         value = self.cleaned_data.get("password")
@@ -74,7 +78,7 @@ def save_employee(form):
     user.save()
     Profile.objects.update_or_create(
         user=user,
-        defaults={k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra")},
+        defaults={k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra", "monthly_hours")},
     )
     user.client_set.set(form.cleaned_data["clients"])
 

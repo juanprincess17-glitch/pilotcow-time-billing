@@ -1,9 +1,15 @@
 {% extends 'base.html' %}{% block content %}
-<div class="flex title"><h1>{% if page == 'Time' or page == 'Worksheets' %}My {% endif %}{% if page == 'Review' %}Employee worksheets{% else %}{{page}}{% endif %}</h1>
-{% if page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
-{% if page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
+<div class="flex title"><h1>{% if page == 'Time' or page == 'Worksheets' %}My {% endif %}{% if page == 'Daily' %}Daily log{% elif page == 'Review' %}Employee worksheets{% else %}{{page}}{% endif %}</h1>
+{% if page == "Daily" %}
+<div class="month">
+<a aria-label="Previous day" href="?page=Daily&day={{previous_day|date:'Y-m-d'}}">‹</a>
+<label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{day|date:"D, M j, Y"}}<input aria-label="Select day" type="date" value="{{day|date:'Y-m-d'}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page=Daily&day='+this.value"></label>
+<a aria-label="Next day" href="?page=Daily&day={{next_day|date:'Y-m-d'}}">›</a></div>
+{% elif page != "Priorities" and page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
+{% if page == "Priorities" %}{% include "priorities.html" %}{% elif page == "Daily" %}{% include 'daily.html' %}{% elif page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
 {% elif page == 'Employees' %}{% include 'employees.html' %}
 {% elif page == 'Time' or page == 'Worksheets' %}
+{% if page == 'Time' and not u.is_staff %}{% include 'priorities.html' %}{% endif %}
 <div class="stats">
 <div><i><svg viewBox="0 0 24 24"><use href="#Time"/></svg></i><div id="daily">{% if day == today %}Today{% else %}{{day|date:"M j"}}{% endif %}<strong>{{daily}}</strong></div></div>
 <div><i><svg viewBox="0 0 24 24"><use href="#cal"/></svg></i><div>Month total<strong>{{monthly}}</strong></div></div>

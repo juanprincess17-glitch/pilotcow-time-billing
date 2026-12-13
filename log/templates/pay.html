@@ -1,5 +1,5 @@
 <div class="pay">{% if not s.owner.is_staff %}<p><a href="?page=Employees&person={{s.owner_id}}&month={{month}}&bank&from_sheet=1">Bank details →</a></p>{% endif %}<div class="flex"><h3>Billable · {{s.pay.hours}}</h3><b>PHP {{s.pay.total}}</b></div>
-<p class="flex">{% if s.pay.monthly %}Monthly fee · up to 40h{% else %}Standard · {{s.pay.regular}} × PHP {{s.pay.rate}}/h{% endif %} <b>PHP {{s.pay.base}}</b></p>
+<p class="flex">{% if s.pay.monthly %}Monthly fee · up to {{s.pay.monthly_hours|default:40}}h{% else %}Standard · {{s.pay.regular}} × PHP {{s.pay.rate}}/h{% endif %} <b>PHP {{s.pay.base}}</b></p>
 <p class="flex">Overtime · {{s.pay.extra}} × PHP {{s.pay.extra_rate}}/h <b>PHP {{s.pay.bonus}}</b></p>
 {% if not s.pay.ready %}<a href="?page=Employees&person={{s.owner_id}}&month={{month}}#employee">Set PHP rates in Employees →</a>{% elif s.status == 'Approved' %}
 <form method="post" class="flex">{% csrf_token %}<input type="hidden" name="action" value="pay_sheet"><input type="hidden" name="id" value="{{s.pk}}"><input type="hidden" name="amount" value="{{s.pay.total}}">
