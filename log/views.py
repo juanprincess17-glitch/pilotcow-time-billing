@@ -5,7 +5,7 @@ from hashlib import sha256
 from django import forms
 from django.db import transaction
 from django.views.decorators.cache import never_cache
-from django.db.models import F, Q
+from django.db.models import F, Q, Sum
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render, redirect, get_object_or_404 as get
 from django.contrib import messages
@@ -15,6 +15,50 @@ from django.forms import modelform_factory
 from .models import *
 from . import timer
 from . import pdf, team, clickup, finance, overview
+
+def entry_version(e):
+    fields = (e.pk, e.sheet_id, e.sheet.status, e.client_id, e.date, e.task,
+              e.minutes, e.billable, e.link, e.source_id)
+    return sha256(repr(fields).encode()).hexdigest()
+
+
+@transaction.atomic
+def adjust_daily_entry(request, day):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    data = request.POST
+    action = data.get("action")
+    reason = data.get("reason", "").strip()
+    if not data.get("id", "").isdigit() or len(data["id"]) > 18:
+        raise Http404
+    entry = get(Entry.objects.select_related("sheet", "client"), pk=int(data["id"]),
+                date=day, sheet__owner__is_staff=False)
+    sheet = entry.sheet
+    if sheet.status == "Approved" or sheet.paid_at or hasattr(entry, "line"):
+        messages.error(request, "This entry is locked. Review the employee worksheet first.")
+    elif data.get("version") != entry_version(entry):
+        messages.error(request, "The entry changed. Check the current details and try again.")
+    elif not reason or len(reason) > 500:
+        messages.error(request, "Enter a reason of up to 500 characters.")
+    elif action not in ("delete_entry", "nonbillable") or (action == "nonbillable" and not entry.billable):
+        raise Http404
+    else:
+        before = f"#{entry.pk} {day} · {entry.client} · {entry.task} · {entry.time} · billable={entry.billable} {entry.link}"
+        if action == "delete_entry":
+            entry.delete()
+            change = "Deleted entry"
+        else:
+            entry.billable = False
+            entry.save(update_fields=["billable"])
+            change = "Marked non-billable"
+        if sheet.status == "Submitted":
+            sheet.status = "Returned"
+            sheet.save(update_fields=["status"])
+            change = "Returned for resubmission · " + change
+        Event.objects.create(sheet=sheet, actor=request.user, detail=f"{change} · {before} · Reason: {reason}")
+        messages.success(request, change + ".")
+    return redirect(f"/?page=Daily&day={day}&show={sheet.owner_id}")
+
 
 def priority_lines(note):
     repeats = defaultdict(int)
@@ -286,6 +330,9 @@ def change(r, month, clients):
                     r,
                     f"Open each priced draft to review its rates before switching to {c.currency}.",
                 )
+            if r.GET.get("page") == "ClientInfo":
+                messages.success(r, "Client information saved.")
+                return f"/?page=ClientInfo&month={month}"
             return f"/?page=Clients&month={month}&client={c.pk}"
         elif action == "create":
             c = get(Client, pk=int(p["client"]))
@@ -385,11 +432,22 @@ def home(r):
     today = date.today()
     page = q.get("page", "Dashboard" if u.is_staff else "Time")
     nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
-        ["Daily", "Priorities", "Employees", "Review", "Invoices"] if u.is_staff else []
+        ["Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
     )
     nav.append("Profile")
     if page not in nav:
         raise PermissionDenied
+    if u.is_staff:
+        admin_groups = [
+            ("", [("Dashboard", "Dashboard", "Dashboard")]),
+            ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
+                         ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
+            ("Employees", [("Employees", "Team directory", "Employees"), ("Review", "Employee worksheets", "Review"),
+                           ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
+            ("My workspace", [("Time", "My time", "Time"), ("Worksheets", "My worksheets", "Worksheets"),
+                              ("Profile", "My profile", "Profile")]),
+        ]
+        page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
     if page == "Daily":
         from zoneinfo import ZoneInfo
         today = datetime.now(ZoneInfo("Asia/Manila")).date()
@@ -400,12 +458,15 @@ def home(r):
         if not 1900 <= day.year <= 9998:
             raise Http404
         month = day.strftime("%Y-%m")
+        if r.method == "POST":
+            return adjust_daily_entry(r, day)
         previous_day = day - timedelta(days=1)
         next_day = day + timedelta(days=1)
         logs = list(Entry.objects.filter(date=day, sheet__owner__is_staff=False)
                     .select_related("sheet", "client").order_by("client__name", "pk"))
         grouped = {}
         for entry in logs:
+            entry.version = entry_version(entry)
             grouped.setdefault(entry.sheet.owner_id, []).append(entry)
 
         def split_time(rows):
@@ -470,14 +531,14 @@ def home(r):
                 else:
                     raise Http404
                 if r.POST.get("action") in ("save_reminder", "remove_reminder"):
-                    if not recipient:
-                        raise Http404
+                    model = EmployeeReminder if recipient else TeamReminder
+                    scope = {"employee": recipient} if recipient else {"pk": 1}
                     body = r.POST.get("reminder", "").strip()
                     if r.POST["action"] == "remove_reminder":
-                        EmployeeReminder.objects.filter(employee=recipient).delete()
+                        model.objects.filter(**scope).delete()
                         messages.success(r, "Reminder removed.")
                     elif body and len(body) <= 2000:
-                        EmployeeReminder.objects.update_or_create(employee=recipient, defaults={"body": body, "author": u})
+                        model.objects.update_or_create(**scope, defaults={"body": body, "author": u})
                         messages.success(r, "Reminder saved.")
                     else:
                         messages.error(r, "Enter a reminder of up to 2,000 characters.")
@@ -511,6 +572,7 @@ def home(r):
             for task in daily_tasks:
                 grouped_tasks[task.recipient_id].append(task)
             reminders = dict(EmployeeReminder.objects.values_list("employee_id", "body"))
+            team_body = TeamReminder.objects.filter(pk=1).values_list("body", flat=True).first() or ""
             editors = []
             for person in [None, *recipients]:
                 key = str(person.pk) if person else "team"
@@ -522,7 +584,7 @@ def home(r):
                     form = submitted if invalid == (person, note) else PriorityForm(
                         person, initial=initial, auto_id=f"task_{key}_{note.pk if note else 'new'}_%s")
                     rows.append((note, form))
-                editors.append((key, name, rows, len(tasks), reminders.get(person.pk, "") if person else ""))
+                editors.append((key, name, rows, len(tasks), reminders.get(person.pk, "") if person else team_body))
             return render(r, "home.html", locals())
         elif not u.is_staff:
             if r.POST.get("action") in ("priority", "clear_priority", "save_reminder", "remove_reminder"):
@@ -549,11 +611,13 @@ def home(r):
             reminder = EmployeeReminder.objects.select_related("author__profile").filter(employee=u).first()
             if reminder and not reminder.author_id:
                 reminder.author = User.objects.filter(is_staff=True, is_active=True).order_by("pk").first()
+            team_reminder = TeamReminder.objects.select_related("author__profile").filter(pk=1).first()
+            visible_reminders = [item for item in (team_reminder, reminder) if item]
             notes = pending
             if r.POST.get("action") == "complete_priority" and not matched:
                 raise PermissionDenied
             if matched or ("notes_only" in q and r.method == "GET"):
-                return render(r, "notes.html", {"notes": notes, "local_day": local_day, "reminder": reminder})
+                return render(r, "notes.html", {"notes": notes, "local_day": local_day, "visible_reminders": visible_reminders})
     clients = Client.objects.order_by("pk")
     if not u.is_staff:
         clients = clients.filter(members=u)
@@ -707,7 +771,18 @@ def home(r):
             elif record.status == "Approved":
                 due_total += Decimal(record.pay["total"])
     elif page in ("Time", "Worksheets"):
-        history = Sheet.objects.filter(owner=u, month__lt=month).order_by("-month")
+        if page == "Worksheets" and "pdf" not in q:
+            history = list(Sheet.objects.filter(owner=u, month__lt=month).order_by("-month"))
+            subtotals = defaultdict(list)
+            summary = (Entry.objects.filter(sheet__owner=u, sheet__month__lt=month)
+                       .values("sheet_id", "client_id", "client__name")
+                       .annotate(minutes_total=Sum("minutes")).order_by("client__name"))
+            for row in summary:
+                subtotals[row["sheet_id"]].append((row["client__name"], row["minutes_total"]))
+            for old in history:
+                parts = subtotals[old.pk]
+                old.client_times = [(name, duration(n)) for name, n in parts]
+                old.month_total = duration(sum(n for _, n in parts))
         entries = entries.filter(sheet__owner=u)
         if "pdf" in q:
             return pdf.document(pdf.worksheet(u, first, sheet, entries), q)
@@ -732,20 +807,26 @@ def home(r):
             (c, total(entries.filter(client=c)))
             for c in Client.objects.filter(entry__in=entries).distinct()
         ]
-    elif page == "Clients":
-        if u.is_staff and not cid and "new" not in q:
+    elif page == "ClientInfo":
+        client = get(clients, pk=cid) if cid else None
+        if client or "new" in q:
+            form = ClientForm(instance=client)
+            form.fields["members"].label_from_instance = lambda member: member.get_full_name() or member.username
+        else:
+            clients = clients.order_by("name").prefetch_related("members")
+    elif page in ("Clients", "Billing"):
+        if page == "Billing":
+            clients = clients.exclude(method="Internal")
+        if u.is_staff and "new" in q:
+            return redirect(f"/?page=ClientInfo&new&month={month}")
+        if page == "Clients" and u.is_staff and not cid:
             all_time = q.get("scope") == "all"
             report = overview.report(clients, None if all_time else month)
             rate_table = overview.rate_table(month)
             rate_form = overview.RateForm()
             return render(r, "home.html", locals())
         client = get(clients, pk=cid) if cid else clients.first()
-        if u.is_staff:
-            form = ClientForm(instance=None if "new" in q else client)
-            form.fields["members"].label_from_instance = (
-                lambda member: member.get_full_name() or member.username
-            )
-        else:
+        if not u.is_staff:
             entries = entries.filter(sheet__owner=u)
         entries = entries.filter(client=client)
         if u.is_staff and client:

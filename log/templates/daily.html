@@ -7,7 +7,7 @@
 <div class="flex pad"><div><h2>Employee hours</h2><small>{{logged}} of {{daily_rows|length}} logged time · Running timers excluded</small></div>
 {% if day != today %}<a class="outline" href="?page=Daily">Today</a>{% endif %}</div>
 {% for employee, rows, hours, billable, other in daily_rows %}
-<details style="border-top:1px solid #ece7f2">
+<details {% if q.show == employee.pk|stringformat:"s" %}open{% endif %} style="border-top:1px solid #ece7f2">
 <summary class="pad" style="cursor:{% if rows %}pointer{% else %}default{% endif %};list-style:none">
 <div class="flex" style="flex-wrap:wrap;gap:8px">
 <div><strong>{{employee.get_full_name|default:employee.username}}</strong>

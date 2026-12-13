@@ -1,11 +1,11 @@
 {% extends 'base.html' %}{% block content %}
-<div class="flex title"><h1>{% if page == 'Time' or page == 'Worksheets' %}My {% endif %}{% if page == 'Daily' %}Daily log{% elif page == 'Review' %}Employee worksheets{% else %}{{page}}{% endif %}</h1>
+<div class="flex title"><h1>{% if page_title %}{{page_title}}{% else %}{% if page == 'Time' or page == 'Worksheets' %}My {% endif %}{% if page == 'Daily' %}Daily log{% elif page == 'Review' %}Employee worksheets{% else %}{{page}}{% endif %}{% endif %}</h1>
 {% if page == "Daily" %}
 <div class="month">
 <a aria-label="Previous day" href="?page=Daily&day={{previous_day|date:'Y-m-d'}}">‹</a>
 <label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{day|date:"D, M j, Y"}}<input aria-label="Select day" type="date" value="{{day|date:'Y-m-d'}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page=Daily&day='+this.value"></label>
 <a aria-label="Next day" href="?page=Daily&day={{next_day|date:'Y-m-d'}}">›</a></div>
-{% elif page != "Priorities" and page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
+{% elif page != "ClientInfo" and page != "Priorities" and page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
 {% if page == "Priorities" %}{% include "priorities.html" %}{% elif page == "Daily" %}{% include 'daily.html' %}{% elif page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
 {% elif page == 'Employees' %}{% include 'employees.html' %}
 {% elif page == 'Time' or page == 'Worksheets' %}
@@ -128,11 +128,19 @@ document.querySelector('[name=date]').onchange = function(){
 {% if sheet.status == 'Draft' or sheet.status == 'Returned' %}<form method="post">{% csrf_token %}<button class="outline" name="action" value="submit">Submit month →</button></form>{% endif %}</div>{% endif %}</div>
 {% include 'entries.html' %}
 {% if page == 'Worksheets' %}<div class="pad"><h3>Client subtotals</h3>{% for c,t in groups %}<p class="flex">{{c}}<b>{{t}}</b></p>{% endfor %}<hr><b class="flex">Total <span>{{monthly}}</span></b></div>{% endif %}</section>
-{% if page == 'Worksheets' and history %}<section><h2>Previous worksheets</h2>{% for old in history %}<div class="person"><a href="?page=Worksheets&month={{old.month}}">{{old.period}} · {{old.total}}</a><span class="pill {{old.status}}">{{old.status}}</span><a class="outline" href="?page=Worksheets&month={{old.month}}&pdf">Download PDF</a></div>{% endfor %}</section>{% endif %}
+{% if page == 'Worksheets' and history %}<section><h2>Previous worksheets</h2>{% for old in history %}<div class="person"><a href="?page=Worksheets&month={{old.month}}">{{old.period}} · {{old.month_total}}</a><span class="pill {{old.status}}">{{old.status}}</span><a class="outline" href="?page=Worksheets&month={{old.month}}&pdf">Download PDF</a></div>
+{% if old.client_times %}<div style="background:#f9f7fc;border-radius:12px;padding:14px 18px;margin-bottom:16px">
+<h3 style="font-size:14px;margin-bottom:8px">Time by client</h3>
+{% for name,hours in old.client_times %}<div class="flex" style="padding:5px 0;gap:12px"><span style="overflow-wrap:anywhere">{{name}}</span><b style="white-space:nowrap">{{hours}}</b></div>{% endfor %}
+</div>{% endif %}{% endfor %}</section>{% endif %}
+{% elif page == 'ClientInfo' %}{% include "client_info.html" %}
+{% elif page == 'Billing' %}
+<div class="flex tabs">{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Billing&month={{month}}&client={{c.pk}}">{{c}}</a>{% empty %}No billable clients yet.{% endfor %}</div>
+{% if client %}{% include "client_invoice.html" %}{% include "archive.html" %}{% endif %}
 {% elif page == 'Clients' %}
-<div class="flex tabs">{% if u.is_staff %}<a class="outline {% if report %}selected{% endif %}" href="?page=Clients&month={{month}}">All clients</a>{% endif %}{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Clients&month={{month}}&client={{c.pk}}">{{c}}</a>{% endfor %}{% if u.is_staff %}<a href="?page=Clients&new&month={{month}}">＋ Add client</a>{% endif %}</div>
+<div class="flex tabs">{% if u.is_staff %}<a class="outline {% if report %}selected{% endif %}" href="?page=Clients&month={{month}}">All clients</a>{% endif %}{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Clients&month={{month}}&client={{c.pk}}">{{c}}</a>{% endfor %}{% if u.is_staff %}<a href="?page=ClientInfo&new&month={{month}}">＋ Add client</a>{% endif %}</div>
 {% if report %}{% include 'overview.html' %}{% else %}
-{% if u.is_staff %}<details class="panel" {% if 'new' in q %}open{% endif %}><summary>{% if 'new' in q %}Add client{% else %}Configure {{client}} · {{client.method}} · {{client.currency}}{% endif %}</summary><form method="post">{% csrf_token %}{% if 'new' not in q %}<input type="hidden" name="id" value="{{client.pk}}">{% endif %}<div class="grid">{{form.as_div}}</div><button name="action" value="client">Save client</button></form></details>{% endif %}
+{% if u.is_staff and client %}<p><a href="?page=ClientInfo&client={{client.pk}}&month={{month}}">Edit client info →</a></p>{% endif %}
 <div class="stats">{% for label,t in stats %}<div><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
 {% if limit %}<section><h2>Monthly hour limit</h2>{% include 'limit.html' %}</section>{% endif %}
 {% if u.is_staff and client and client.method != 'Internal' and 'new' not in q %}{% include 'client_invoice.html' %}{% include 'archive.html' %}{% endif %}

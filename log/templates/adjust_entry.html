@@ -1,0 +1,18 @@
+{% if e.sheet.status == "Approved" or e.sheet.paid_at or e.line %}
+<span class="pill">Locked</span>
+{% else %}
+<button type="button" class="outline" onclick="document.getElementById('adjust-{{e.pk}}').showModal()">Adjust</button>
+<dialog id="adjust-{{e.pk}}" style="width:min(440px,92vw);white-space:normal;text-align:left;color:#342044;padding:24px;border:none;border-radius:20px">
+<form method="post" action="?page=Daily&day={{day|date:'Y-m-d'}}">{% csrf_token %}
+<input type="hidden" name="id" value="{{e.pk}}"><input type="hidden" name="version" value="{{e.version}}">
+<div class="flex"><h2>Adjust time entry</h2><button type="button" class="outline" onclick="this.closest('dialog').close()">Cancel</button></div>
+<p>{{employee.get_full_name}} · {{day|date:"M j, Y"}}</p>
+<p style="overflow-wrap:anywhere"><b>{{e.client}} · {{e.time}}</b><br>{{e.task}}</p>
+<label>Reason for change<input name="reason" required maxlength="500"></label>
+{% if e.sheet.status == "Submitted" %}<p>This will return the worksheet for resubmission.</p>{% endif %}
+{% if e.billable %}<p>Keep the hours but exclude them from hourly billing and billable overtime.</p>
+<button name="action" value="nonbillable">Mark non-billable</button>{% endif %}
+<hr><p>Delete only incorrect or duplicate entries. This removes the time from all totals.</p>
+<button class="outline" style="color:#ad224b" name="action" value="delete_entry" onclick="return confirm('Permanently delete this entry from the time log?')">Delete entry</button>
+</form></dialog>
+{% endif %}

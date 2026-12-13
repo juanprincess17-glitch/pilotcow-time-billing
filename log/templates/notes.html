@@ -12,13 +12,13 @@
 {% endfor %}
 </section>
 {% endif %}
-{% if reminder %}
-<aside aria-label="Reminder" style="display:flex;align-items:flex-start;gap:14px;margin:22px 0">
+{% for reminder in visible_reminders %}
+<section aria-label="Reminder" style="background:linear-gradient(105deg,#f5efff,#fff6fb);border-left:4px solid #9657c6;overflow-wrap:anywhere">
+<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
 {% with admin=reminder.author %}
-{% if admin.profile.photo %}<img class="avatar large" style="width:48px;height:48px;object-fit:cover;flex:none" alt="{{admin.get_full_name}}" src="data:image/jpeg;base64,{{admin.profile.photo}}">
-{% else %}<b class="avatar large" style="width:48px;height:48px;flex:none">{{admin.first_name.0|default:admin.username.0}}{{admin.last_name.0}}</b>{% endif %}
-<div style="border:1px solid #eadcf5;background:linear-gradient(105deg,#f3ebff,#fff6fb);padding:15px 20px;border-radius:4px 20px 20px;min-width:0;max-width:640px">
-<h3 style="color:#652883;margin:0 0 5px;font-size:14px">Reminder · {{admin.get_full_name|default:admin.username}}</h3>{% endwith %}
+{% if admin.profile.photo %}<img class="avatar large" style="width:36px;height:36px;object-fit:cover;flex:none" alt="{{admin.get_full_name}}" src="data:image/jpeg;base64,{{admin.profile.photo}}">
+{% else %}<b class="avatar large" style="width:36px;height:36px;flex:none">{% if admin %}{{admin.first_name.0|default:admin.username.0}}{% else %}A{% endif %}{{admin.last_name.0}}</b>{% endif %}
+<h3 style="color:#652883;margin:0;font-size:15px">{% if not reminder.employee_id %}Team reminder{% else %}Reminder{% endif %} · {% if admin %}{{admin.get_full_name|default:admin.username}}{% else %}Admin{% endif %}</h3>{% endwith %}</div>
 <div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55">{{reminder.body}}</div>
-</div></aside>
-{% endif %}
+</section>
+{% endfor %}

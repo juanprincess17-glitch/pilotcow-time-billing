@@ -39,15 +39,14 @@ setInterval(async () => {
 {% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
 </form></details>
 {% endfor %}
-{% if key != "team" %}
 <form method="post" style="margin-top:18px">{% csrf_token %}
 <input type="hidden" name="recipient" value="{{key}}">
-<label><strong>Private reminder for {{name}}</strong>
+<label><strong>{% if key == "team" %}General reminder for all employees{% else %}Private reminder for {{name}}{% endif %}</strong>
 <small>Shows immediately, regardless of the task date. Stays until you update or remove it.</small>
 <textarea style="width:100%;font:inherit;resize:vertical;margin:10px 0" name="reminder" maxlength="2000" required rows="2" placeholder="Write a reminder…">{{reminder}}</textarea></label>
 <div class="actions"><button name="action" value="save_reminder">Save reminder</button>
 {% if reminder %}<button class="outline" name="action" value="remove_reminder" formnovalidate>Remove reminder</button>{% endif %}</div>
-</form>{% endif %}
+</form>
 </details>
 {% endfor %}
 </section>

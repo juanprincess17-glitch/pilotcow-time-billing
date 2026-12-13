@@ -234,3 +234,8 @@ class EmployeeReminder(m.Model):
     author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL, related_name="written_reminders")
     employee = m.OneToOneField(User, on_delete=m.CASCADE)
     body = m.TextField(max_length=2000)
+
+
+class TeamReminder(m.Model):
+    author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL)
+    body = m.TextField(max_length=2000)

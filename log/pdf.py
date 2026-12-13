@@ -95,10 +95,14 @@ def worksheet(user, first, sheet, entries):
             Spacer(1, 16),
             table(rows, [76, 110, 249, 75]),
             Spacer(1, 18),
-            p("Client subtotals", 13),
-        ]
-        + [p(f"{c}      {duration(n)}") for c, n in totals.items()]
-        + [p("Total     " + duration(sum(totals.values())), 16, green)],
+            KeepTogether([
+                p("Total time    " + duration(sum(totals.values())), 16, green),
+                Spacer(1, 6),
+                table([["Time by client", "Duration"]] + [
+                    [c.name, duration(n)] for c, n in sorted(totals.items(), key=lambda pair: pair[0].name)
+                ], [410, 100]),
+            ]),
+        ],
     )
 
 
