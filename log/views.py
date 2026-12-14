@@ -70,14 +70,14 @@ def priority_lines(note):
             yield sha256(repr(identity).encode()).hexdigest(), line
 
 
-def task_progress(day, today, recipients):
+def task_progress(day, today, recipients, assignments):
     from zoneinfo import ZoneInfo
     zone = ZoneInfo("Asia/Manila")
     people = {p.pk: p for p in recipients}
     memberships = defaultdict(set)
     for cid, uid in Client.members.through.objects.values_list("client_id", "user_id"):
         memberships[cid].add(uid)
-    tasks = Priority.objects.filter(day__lte=day).select_related("client").order_by("day", "pk")
+    tasks = assignments.filter(day__lte=day).select_related("client").order_by("day", "position", "pk")
     if day != today:
         tasks = tasks.filter(day=day)
     completions = {(key, uid): stamp.astimezone(zone) if stamp else None
@@ -101,6 +101,17 @@ def task_progress(day, today, recipients):
 
 
 class PriorityForm(forms.Form):
+    due_date = forms.DateField(required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type":"date"}))
+    due_time = forms.TimeField(required=False, widget=forms.TimeInput(format="%H:%M", attrs={"type":"time"}))
+
+    def clean(self):
+        data = super().clean()
+        if data.get("due_time") and not data.get("due_date"):
+            self.add_error("due_date", "Choose a date for the deadline.")
+        if data.get("due_date") and data["due_date"] < self.start_day:
+            self.add_error("due_date", "The deadline must be on or after the assignment date.")
+        return data
+
     client = forms.ModelChoiceField(queryset=Client.objects.all(), required=False, empty_label="No client")
     link = forms.URLField(required=False, assume_scheme="https", max_length=2048,
                           widget=forms.URLInput(attrs={"placeholder": "https://…"}))
@@ -109,10 +120,13 @@ class PriorityForm(forms.Form):
         "placeholder": "What should come first?",
     }))
 
-    def __init__(self, employee, *args, **kwargs):
+    def __init__(self, employee, *args, actor, start_day, **kwargs):
+        self.start_day = start_day
         super().__init__(*args, **kwargs)
         if employee:
             self.fields["client"].queryset = employee.client_set.all()
+        if not actor.is_staff:
+            self.fields["client"].queryset = self.fields["client"].queryset.filter(members=actor)
 
     def clean_link(self):
         link = self.cleaned_data["link"]
@@ -434,6 +448,9 @@ def home(r):
     nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
         ["Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
     )
+    manager = not u.is_staff and Profile.objects.filter(user=u, is_manager=True).exists()
+    if manager:
+        nav.append("Priorities")
     nav.append("Profile")
     if page not in nav:
         raise PermissionDenied
@@ -510,16 +527,19 @@ def home(r):
     if page == "Priorities" or (not u.is_staff and page in ("Dashboard", "Time")):
         from zoneinfo import ZoneInfo
         local_day = datetime.now(ZoneInfo("Asia/Manila")).date()
-        if page == "Priorities" and u.is_staff:
+        if page == "Priorities" and (u.is_staff or manager):
             try:
                 note_day = date.fromisoformat(q.get("priorities", local_day.isoformat()))
             except ValueError:
                 raise Http404
             recipients = User.objects.filter(is_staff=False, is_active=True).order_by("first_name")
-            status_data = task_progress(note_day, local_day, recipients)
+            assignments = Priority.objects.all()
+            if manager:
+                assignments = assignments.filter(assigned_by=u).filter(Q(client=None) | Q(client__members=u)).distinct()
+            status_data = task_progress(note_day, local_day, recipients, assignments)
             if r.method == "GET" and "progress_only" in q:
                 return render(r, "progress.html", status_data)
-            daily_tasks = Priority.objects.filter(day=note_day).select_related("client").order_by("client__name", "pk")
+            daily_tasks = assignments.filter(day=note_day).select_related("client", "assigned_by").order_by("position", "pk")
             expanded = q.get("show", "")
             invalid = None
             if r.method == "POST":
@@ -531,6 +551,8 @@ def home(r):
                 else:
                     raise Http404
                 if r.POST.get("action") in ("save_reminder", "remove_reminder"):
+                    if not u.is_staff:
+                        raise PermissionDenied
                     model = EmployeeReminder if recipient else TeamReminder
                     scope = {"employee": recipient} if recipient else {"pk": 1}
                     body = r.POST.get("reminder", "").strip()
@@ -548,7 +570,23 @@ def home(r):
                     raise Http404
                 task = get(daily_tasks, recipient=recipient, pk=int(task_id)) if task_id else None
                 action = r.POST.get("action")
-                submitted = PriorityForm(recipient, r.POST, auto_id=f"task_{target}_{task_id}_%s")
+                if action in ("move_up", "move_down") and task:
+                    with transaction.atomic():
+                        ordered = list(Priority.objects.filter(day=note_day, recipient=recipient).order_by("position","pk"))
+                        visible = set(daily_tasks.filter(recipient=recipient).values_list("pk", flat=True))
+                        slots = [i for i, row in enumerate(ordered) if row.pk in visible]
+                        if task.pk not in visible:
+                            raise Http404
+                        index = slots.index(ordered.index(task))
+                        dest = index + (1 if action == "move_down" else -1)
+                        if 0 <= dest < len(slots):
+                            a, b = slots[index], slots[dest]
+                            ordered[a], ordered[b] = ordered[b], ordered[a]
+                            for rank, item in enumerate(ordered):
+                                item.position = rank
+                            Priority.objects.bulk_update(ordered, ["position"])
+                    return redirect(f"/?page=Priorities&month={month}&priorities={note_day}&show={target}#group-{target}")
+                submitted = PriorityForm(recipient, r.POST, actor=u, start_day=note_day, auto_id=f"task_{target}_{task_id}_%s")
                 if action == "clear_priority" and task:
                     task.delete()
                     messages.success(r, "Task removed.")
@@ -561,7 +599,7 @@ def home(r):
                         if task:
                             daily_tasks.filter(pk=task.pk).update(body=lines.pop(0), **values)
                         for line in lines:
-                            Priority.objects.create(day=note_day, recipient=recipient, body=line, **values)
+                            Priority.objects.create(day=note_day, recipient=recipient, body=line, assigned_by=u, **values)
                     messages.success(r, "Priorities saved.")
                 else:
                     invalid = (recipient, task)
@@ -571,8 +609,8 @@ def home(r):
             grouped_tasks = defaultdict(list)
             for task in daily_tasks:
                 grouped_tasks[task.recipient_id].append(task)
-            reminders = dict(EmployeeReminder.objects.values_list("employee_id", "body"))
-            team_body = TeamReminder.objects.filter(pk=1).values_list("body", flat=True).first() or ""
+            reminders = dict(EmployeeReminder.objects.values_list("employee_id", "body")) if u.is_staff else {}
+            team_body = (TeamReminder.objects.filter(pk=1).values_list("body", flat=True).first() or "") if u.is_staff else ""
             editors = []
             for person in [None, *recipients]:
                 key = str(person.pk) if person else "team"
@@ -580,9 +618,9 @@ def home(r):
                 tasks = grouped_tasks[person.pk if person else None]
                 rows = []
                 for note in [*tasks, None]:
-                    initial = dict(client=note.client_id, link=note.link, body=note.body) if note else {}
+                    initial = dict(client=note.client_id, link=note.link, body=note.body, due_date=note.due_date, due_time=note.due_time) if note else {}
                     form = submitted if invalid == (person, note) else PriorityForm(
-                        person, initial=initial, auto_id=f"task_{key}_{note.pk if note else 'new'}_%s")
+                        person, actor=u, start_day=note_day, initial=initial, auto_id=f"task_{key}_{note.pk if note else 'new'}_%s")
                     rows.append((note, form))
                 editors.append((key, name, rows, len(tasks), reminders.get(person.pk, "") if person else team_body))
             return render(r, "home.html", locals())
@@ -591,7 +629,7 @@ def home(r):
                 raise PermissionDenied
             notes = Priority.objects.filter(day__lte=local_day).filter(
                 Q(recipient=None) | Q(recipient=u)
-            ).filter(Q(client=None) | Q(client__members=u)).select_related("client").distinct().order_by("recipient_id", "client__name", "pk")
+            ).filter(Q(client=None) | Q(client__members=u)).select_related("client").distinct().order_by("recipient_id", "day", "position", "pk")
             done = set(PriorityDone.objects.filter(employee=u, priority__day__lte=local_day)
                        .values_list("task_key", flat=True))
             task = r.POST.get("task_key") if r.POST.get("action") == "complete_priority" else None
@@ -614,10 +652,12 @@ def home(r):
             team_reminder = TeamReminder.objects.select_related("author__profile").filter(pk=1).first()
             visible_reminders = [item for item in (team_reminder, reminder) if item]
             notes = pending
+            tomorrow = local_day + timedelta(days=1)
+            due_tomorrow = [note for note in pending if note.due_date == tomorrow]
             if r.POST.get("action") == "complete_priority" and not matched:
                 raise PermissionDenied
             if matched or ("notes_only" in q and r.method == "GET"):
-                return render(r, "notes.html", {"notes": notes, "local_day": local_day, "visible_reminders": visible_reminders})
+                return render(r, "notes.html", {"notes": notes, "local_day": local_day, "visible_reminders": visible_reminders, "due_tomorrow": due_tomorrow, "tomorrow": tomorrow})
     clients = Client.objects.order_by("pk")
     if not u.is_staff:
         clients = clients.filter(members=u)

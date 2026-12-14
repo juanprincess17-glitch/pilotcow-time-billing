@@ -1,3 +1,16 @@
+{% if due_tomorrow %}
+<section style="background:#fff8ed;border-left:4px solid #db8525;overflow-wrap:anywhere" aria-label="Deadline reminder">
+<div class="flex" style="flex-wrap:wrap;gap:6px">
+<h2 style="color:#87460e">Due tomorrow</h2><small>{{tomorrow|date:"l, M j"}}</small>
+</div>
+{% for note in due_tomorrow %}{% for key,line in note.tasks %}
+<div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-top:10px">
+<div style="flex:1 1 220px">{% if note.client %}<strong>{{note.client}}</strong> · {% endif %}{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;text-underline-offset:3px">{{line}}</a>{% else %}{{line}}{% endif %}</div>
+{% if note.due_time %}<b style="color:#87460e">{{note.due_time|time:"g:i A"}} PHT</b>{% endif %}
+</div>
+{% endfor %}{% endfor %}
+</section>
+{% endif %}
 {% if notes %}
 <section style="background:linear-gradient(110deg,#fbf6ff,#fff7fb);border-left:4px solid #c2266f">
 <div class="flex"><h2>Today’s priorities</h2><small>{{local_day|date:"D, M j"}}</small></div>
@@ -6,7 +19,7 @@
 {% for key,line in note.tasks %}
 <div class="priority-row">
 <input type="checkbox" aria-label="Complete {{line}}" value="{{key}}">
-{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">{{line}}<span aria-hidden="true"> <svg viewBox="0 0 16 16" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:middle"><path d="M3 13L13 3M4 3H13V12"/></svg></span></a>{% else %}<span>{{line}}</span>{% endif %}
+<div style="min-width:0">{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">{{line}}<span aria-hidden="true"> <svg viewBox="0 0 16 16" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:middle"><path d="M3 13L13 3M4 3H13V12"/></svg></span></a>{% else %}<span>{{line}}</span>{% endif %}{% include 'deadline.html' %}</div>
 </div>
 {% endfor %}
 {% endfor %}

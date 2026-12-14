@@ -1,3 +1,8 @@
-<div class="chart"><div class="flex"><a href="?page=Clients&month={{month}}&client={{limit.client.pk}}">{{limit.client}}</a><span class="pill {% if limit.over %}danger{% elif limit.pct >= 80 %}Draft{% else %}green{% endif %}">{{limit.state}}</span></div>
-<div><span style="width:{{limit.pct}}%;background:{% if limit.over %}#b52946{% elif limit.pct >= 80 %}#d78d20{% else %}#66368a{% endif %}"></span></div>
-<small>{{limit.used}} / {{limit.limit}} · {% if limit.client.limit_billable %}Billable{% else %}All time{% endif %} · {{limit.difference}} {% if limit.over %}over{% else %}remaining{% endif %}</small></div>
+<div class="hour-limit" data-state="{{limit.state}}">
+  <div class="limit-heading">
+    <a href="?page=Clients&month={{month}}&client={{limit.client.pk}}">{{limit.client}}</a>
+    <span class="limit-status">{{limit.state}}</span>
+  </div>
+  <div class="limit-track" aria-hidden="true"><div style="width:{{limit.pct}}%"></div></div>
+  <small>{{limit.used}} / {{limit.limit}} · {% if limit.client.limit_billable %}Billable{% else %}All time{% endif %} · <strong>{{limit.difference}} {% if limit.over %}over{% else %}remaining{% endif %}</strong></small>
+</div>

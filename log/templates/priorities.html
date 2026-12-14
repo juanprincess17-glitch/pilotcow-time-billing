@@ -1,4 +1,4 @@
-{% if u.is_staff %}
+{% if page == "Priorities" %}
 <section id="priorities">
 <div class="flex" style="flex-wrap:wrap;gap:12px">
 <div><h2>Daily priorities</h2><small>Tasks stay visible until checked off. Dates and times are in Manila time.</small></div>
@@ -19,13 +19,24 @@ setInterval(async () => {
  } catch {}
 }, 30000);
 </script>
-<h3 style="margin-top:28px">Manage tasks and reminders</h3>
+<h3 style="margin-top:28px">{% if u.is_staff %}Manage tasks and reminders{% else %}My assignments{% endif %}</h3>
+<small>Use the arrows to set the order for each list on this date.{% if manager %} Only tasks you assign are shown here.{% endif %}</small>
 {% for key,name,rows,count,reminder in editors %}
 <details id="group-{{key}}" {% if expanded == key %}open{% endif %} style="margin-top:16px;border-top:1px solid #eee6f3;padding-top:14px">
 <summary style="cursor:pointer"><b>{{name}}</b> <span class="pill">{{count}} task{{count|pluralize}}</span>{% if reminder %} <span class="pill green">Reminder</span>{% endif %}</summary>
 {% for note,form in rows %}
-<details style="margin:12px 0 0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
-<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% else %}<b>＋ Add task</b>{% endif %}</summary>
+<div style="display:flex;align-items:flex-start;gap:8px;margin-top:12px">
+{% if note %}
+<form method="post" style="display:flex;align-items:center;gap:4px;padding-top:4px" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
+<input type="hidden" name="recipient" value="{{key}}"><input type="hidden" name="priority_id" value="{{note.pk}}">
+<b style="min-width:20px;text-align:center">{{forloop.counter}}</b>
+{% if count > 1 %}
+<button class="outline" style="padding:8px" name="action" value="move_up" aria-label="Move task {{forloop.counter}} up" {% if forloop.first %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 14V2M2 8l6-6 6 6"/></svg></button>
+<button class="outline" style="padding:8px" name="action" value="move_down" aria-label="Move task {{forloop.counter}} down" {% if forloop.counter == count %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 2V14M2 8l6 6 6-6"/></svg></button>
+{% endif %}</form>
+{% endif %}
+<details style="flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
+<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
 {% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">Open task ↗</a>{% endif %}
 <form method="post" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
 {% if note %}<input type="hidden" name="priority_id" value="{{note.pk}}">{% endif %}
@@ -34,19 +45,22 @@ setInterval(async () => {
 <label>Client (optional){{form.client}}{{form.client.errors}}</label>
 <label>Task link (optional){{form.link}}{{form.link.errors}}</label></div>
 <small>{% if key == 'team' %}Leave the client blank for everyone, or select a client to reach only assigned employees.{% else %}Only for {{name}}{% endif %}</small>
+<div class="pair" style="margin-top:12px">
+<label>Due date (optional){{form.due_date}}{{form.due_date.errors}}</label>
+<label>Due time (Manila, optional){{form.due_time}}{{form.due_time.errors}}</label></div>
 <label style="margin:12px 0;display:block">Task description · {{note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>
 <div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Add task{% endif %}</button>
 {% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
-</form></details>
+</form></details></div>
 {% endfor %}
-<form method="post" style="margin-top:18px">{% csrf_token %}
+{% if u.is_staff %}<form method="post" style="margin-top:18px">{% csrf_token %}
 <input type="hidden" name="recipient" value="{{key}}">
 <label><strong>{% if key == "team" %}General reminder for all employees{% else %}Private reminder for {{name}}{% endif %}</strong>
 <small>Shows immediately, regardless of the task date. Stays until you update or remove it.</small>
 <textarea style="width:100%;font:inherit;resize:vertical;margin:10px 0" name="reminder" maxlength="2000" required rows="2" placeholder="Write a reminder…">{{reminder}}</textarea></label>
 <div class="actions"><button name="action" value="save_reminder">Save reminder</button>
 {% if reminder %}<button class="outline" name="action" value="remove_reminder" formnovalidate>Remove reminder</button>{% endif %}</div>
-</form>
+</form>{% endif %}
 </details>
 {% endfor %}
 </section>

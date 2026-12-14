@@ -174,6 +174,7 @@ class Preferences(m.Model):
 
 
 class Profile(m.Model):
+    is_manager = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     photo = m.TextField(blank=True)
     title = m.CharField(max_length=80, blank=True)
@@ -211,6 +212,22 @@ class RunningTimer(m.Model):
 
 
 class Priority(m.Model):
+    due_date = m.DateField(null=True, blank=True)
+    due_time = m.TimeField(null=True, blank=True)
+
+    @property
+    def deadline_status(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        if not self.due_date:
+            return ""
+        now = datetime.now(ZoneInfo("Asia/Manila"))
+        if now.date() > self.due_date or (now.date() == self.due_date and self.due_time and now.time().replace(second=0, microsecond=0) > self.due_time):
+            return "Overdue"
+        return "Due today" if now.date() == self.due_date else "Due"
+
+    assigned_by = m.ForeignKey(User, null=True, on_delete=m.SET_NULL, related_name="assigned_tasks")
+    position = m.PositiveIntegerField(default=2147483647)
     client = m.ForeignKey(Client, null=True, blank=True, on_delete=m.PROTECT)
     link = m.URLField(max_length=2048, blank=True)
     day = m.DateField(db_index=True)
