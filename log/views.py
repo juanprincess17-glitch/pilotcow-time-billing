@@ -70,6 +70,20 @@ def priority_lines(note):
             yield sha256(repr(identity).encode()).hexdigest(), line
 
 
+class CompletionSearch(forms.Form):
+    search = forms.CharField(label="Task", required=False, max_length=240,
+                             widget=forms.TextInput(attrs={"placeholder":"Search tasks"}))
+    employee = forms.ModelChoiceField(User.objects.none(), required=False, empty_label="All employees")
+    customer = forms.ModelChoiceField(Client.objects.none(), label="Client", required=False, empty_label="All clients")
+    finished = forms.DateField(label="Completed on", required=False, widget=forms.DateInput(attrs={"type":"date"}))
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.fields["employee"].queryset = User.objects.filter(prioritydone__isnull=False).distinct().order_by("first_name")
+        self.fields["employee"].label_from_instance = lambda u: u.get_full_name() or u.username
+        self.fields["customer"].queryset = Client.objects.filter(priority__prioritydone__isnull=False).distinct().order_by("name")
+
+
 def task_progress(day, today, recipients, assignments):
     from zoneinfo import ZoneInfo
     zone = ZoneInfo("Asia/Manila")
@@ -563,6 +577,31 @@ def home(r):
             assignments = Priority.objects.all()
             if manager:
                 assignments = assignments.filter(assigned_by=u).filter(Q(client=None) | Q(client__members=u)).distinct()
+            if r.method == "GET" and q.get("tab") == "completed":
+                if not u.is_staff:
+                    raise PermissionDenied
+                from django.core.paginator import Paginator
+                from django.db.models.functions import TruncDate
+                history_form = CompletionSearch(q)
+                results = []
+                if history_form.is_valid():
+                    filters = history_form.cleaned_data
+                    records = PriorityDone.objects.select_related("employee", "priority__client")
+                    if filters["employee"]:
+                        records = records.filter(employee=filters["employee"])
+                    if filters["customer"]:
+                        records = records.filter(priority__client=filters["customer"])
+                    if filters["finished"]:
+                        records = records.annotate(local_date=TruncDate("completed_at", tzinfo=ZoneInfo("Asia/Manila"))).filter(local_date=filters["finished"])
+                    for record in records.order_by(F("completed_at").desc(nulls_last=True), "-pk").iterator():
+                        record.label = dict(priority_lines(record.priority)).get(record.task_key, "Original task text unavailable")
+                        if filters["search"].casefold() in record.label.casefold():
+                            results.append(record)
+                history = Paginator(results, 25).get_page(q.get("index"))
+                params = q.copy()
+                params.pop("index", None)
+                history_query = params.urlencode()
+                return render(r, "home.html", locals())
             status_data = task_progress(note_day, local_day, recipients, assignments)
             if r.method == "GET" and "progress_only" in q:
                 return render(r, "progress.html", status_data)

@@ -1,4 +1,8 @@
 {% if page == "Priorities" %}
+{% if u.is_staff %}<div class="actions" style="margin-bottom:14px;flex-wrap:wrap">
+<a class="outline" {% if not history_form %}aria-current="page" style="background:#4c246d;color:white"{% endif %} href="?page=Priorities">Daily priorities</a>
+<a class="outline" {% if history_form %}aria-current="page" style="background:#4c246d;color:white"{% endif %} href="?page=Priorities&amp;tab=completed">Completed tasks</a></div>{% endif %}
+{% if history_form %}{% include "completed_tasks.html" %}{% else %}
 <section id="priorities">
 <div class="flex" style="flex-wrap:wrap;gap:12px">
 <div><h2>Daily priorities</h2><small>Tasks stay visible until checked off. Dates and times are in Manila time.</small></div>
@@ -87,6 +91,7 @@ setInterval(async () => {
 </details>
 {% endfor %}
 </section>
+{% endif %}
 {% else %}
 <style>
 .priority-row{display:flex;align-items:flex-start;gap:10px;padding:8px 0;line-height:1.5;overflow-wrap:anywhere;font-size:15px}
