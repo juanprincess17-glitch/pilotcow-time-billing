@@ -6,6 +6,7 @@
 <div class="grid"><label>Client name{{form.name}}</label><label>WhatsApp number with country code{{form.whatsapp}}</label></div>
 <label>Billing address{{form.address}}</label></section>
 <section><h2>Billing settings</h2>
+{% if client.method == "Flat fee" %}<p>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}
 <div class="grid"><label>Billing method{{form.method}}</label><label>Currency{{form.currency}}</label><label>Hourly rate{{form.rate}}</label><label>Round up per entry (minutes, 0 = exact){{form.increment}}</label>
 <label>Monthly hour limit (optional){{form.hour_limit}}</label><label>{{form.limit_billable}} Count only billable time toward limit</label></div></section>
 <section class="assign"><h2>Assigned team</h2>{{form.members}}</section>

@@ -1,14 +1,32 @@
 {% load tz %}
 {% if progress %}
-<div class="flex" style="margin:24px 0 12px"><h3 style="margin:0">Task progress</h3><span class="pill green">{{completed}} of {{progress|length}} done</span></div>
+<div class="flex" style="margin:24px 0 12px"><h3 style="margin:0">Overall task progress</h3><span class="pill green">{{completed}} of {{progress|length}} done</span></div>
 <div style="height:6px;background:#eee8f4;border-radius:10px"><div style="height:100%;background:#07846b;border-radius:10px;width:{% widthratio completed progress|length 100 %}%"></div></div>
-{% for item in progress %}
+<style>
+#progressPanel .employee-progress{border-bottom:1px solid #eee8f4}
+.employee-progress>summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,1fr) auto;gap:16px;padding:15px 0;align-items:center}
+.employee-progress>summary strong{overflow-wrap:anywhere}
+.employee-progress>summary strong:before{content:"›";display:inline-block;margin-right:10px}
+.employee-progress[open]>summary strong:before{transform:rotate(90deg)}
+.employee-progress .counts{display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:760px){.employee-progress>summary{grid-template-columns:1fr;gap:8px}}
+</style>
+{% for group in groups %}
+<details class="employee-progress" id="progress-{{group.person.pk}}">
+<summary>
+<strong>{{group.person.get_full_name|default:group.person.username}}</strong>
+<span style="height:6px;border-radius:6px;background:#eee8f4;overflow:hidden"><span style="display:block;height:100%;background:#07846b;width:{% widthratio group.done group.items|length 100 %}%"></span></span>
+<span class="counts"><span class="pill green">{{group.done}} / {{group.items|length}} done</span>{% if group.pending %}<span class="pill" style="color:#794707;background:#fff1d8">{{group.pending}} {% if note_day > local_day %}scheduled{% else %}pending{% endif %}</span>{% endif %}</span>
+</summary>
+{% for item in group.items %}
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #eee8f4">
-<div style="flex:1 1 165px"><strong>{{item.employee.get_full_name|default:item.employee.username}}</strong><small>{{item.note.client|default:"General"}}</small></div>
+<div style="flex:1 1 165px"><small>{{item.note.client|default:"General"}}</small></div>
 <div style="flex:2 1 210px;overflow-wrap:anywhere">{% if item.done %}<s style="color:#626880">{{item.line}}</s>{% else %}{{item.line}}{% endif %}
 {% include 'deadline.html' with note=item.note completed_task=item.done %}
-{% if item.note.day < note_day %}<small><a href="?page=Priorities&priorities={{item.note.day|date:'Y-m-d'}}">Assigned {{item.note.day|date:"M j"}}</a></small>{% endif %}</div>
-<div style="flex:0 1 145px">{% if item.done %}<span class="pill green">Completed</span>{% if item.stamp %}<small>{{item.stamp|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}{% elif item.note.day > local_day %}<span class="pill">Scheduled</span>{% else %}<span class="pill" style="color:#86520a;background:#fff1d8">Pending</span>{% endif %}</div>
+{% if item.note.day < note_day %}<small>Assigned {{item.note.day|date:"M j"}}</small>{% endif %}</div>
+<div style="flex:0 1 145px">{% if item.done %}<span class="pill green">Completed</span>{% if item.stamp %}<small>{{item.stamp|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}{% elif item.note.day > local_day %}<span class="pill">Scheduled</span>{% else %}<span class="pill" style="color:#86520a;background:#fff1d8">Pending</span> <a style="margin-left:8px;font-weight:600" aria-label="Edit {{item.line}}" data-edit-task="task-{{item.note.pk}}" href="?page=Priorities&priorities={{note_day|date:'Y-m-d'}}&show={{item.note.recipient_id|default:'team'}}#task-{{item.note.pk}}">Edit</a>{% endif %}</div>
 </div>
+{% endfor %}
+</details>
 {% endfor %}
 {% endif %}

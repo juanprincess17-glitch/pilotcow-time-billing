@@ -7,36 +7,59 @@
 <input aria-label="Priority date" type="date" name="priorities" value="{{note_day|date:'Y-m-d'}}" required onchange="this.form.requestSubmit()">
 {% if note_day != local_day %}<a href="?page=Priorities&month={{month}}#priorities">Today</a>{% endif %}
 </form></div>
-<div id="progressPanel">{% include "progress.html" with progress=status_data.progress completed=status_data.completed %}</div>
+<div id="progressPanel">{% include "progress.html" with groups=status_data.groups progress=status_data.progress completed=status_data.completed %}</div>
 <script>
+document.getElementById('progressPanel').addEventListener('click', event => {
+ const link = event.target.closest('a[data-edit-task]');
+ if (!link) return;
+ const editor = document.getElementById(link.dataset.editTask);
+ if (!editor) return;
+ event.preventDefault();
+ editor.parentElement.closest('details').open = true;
+ editor.open = true;
+ editor.scrollIntoView({block:'start'});
+ editor.querySelector('textarea').focus({preventScroll:true});
+});
 setInterval(async () => {
  if(document.hidden) return;
  const url = new URL(location.href);
  url.searchParams.set('progress_only','1');
  try {
   const response = await fetch(url,{redirect:"error",cache:"no-store"});
-  if(response.ok) document.getElementById("progressPanel").innerHTML = await response.text();
+  if(response.ok) {
+   const html = await response.text();
+   const panel = document.getElementById("progressPanel");
+   const expanded = Array.from(panel.querySelectorAll('details[open]'), el => el.id);
+   const focused = panel.querySelector('summary:focus')?.parentElement.id;
+   panel.innerHTML = html;
+   for (const id of expanded) {
+    const row = document.getElementById(id);
+    if (row) row.open = true;
+   }
+   if (focused) document.getElementById(focused)?.querySelector('summary').focus({preventScroll:true});
+  }
  } catch {}
 }, 30000);
 </script>
 <h3 style="margin-top:28px">{% if u.is_staff %}Manage tasks and reminders{% else %}My assignments{% endif %}</h3>
-<small>Use the arrows to set the order for each list on this date.{% if manager %} Only tasks you assign are shown here.{% endif %}</small>
+<small>Use the arrows or Move to top to reorder pending tasks, including earlier assignments.{% if manager %} Only tasks you assign are shown here.{% endif %}</small>
 {% for key,name,rows,count,reminder in editors %}
 <details id="group-{{key}}" {% if expanded == key %}open{% endif %} style="margin-top:16px;border-top:1px solid #eee6f3;padding-top:14px">
 <summary style="cursor:pointer"><b>{{name}}</b> <span class="pill">{{count}} task{{count|pluralize}}</span>{% if reminder %} <span class="pill green">Reminder</span>{% endif %}</summary>
 {% for note,form in rows %}
 <div style="display:flex;align-items:flex-start;gap:8px;margin-top:12px">
-{% if note %}
-<form method="post" style="display:flex;align-items:center;gap:4px;padding-top:4px" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
+{% if note.rank %}
+<form method="post" style="display:flex;flex-wrap:wrap;max-width:108px;align-items:center;gap:4px;padding-top:4px" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
 <input type="hidden" name="recipient" value="{{key}}"><input type="hidden" name="priority_id" value="{{note.pk}}">
-<b style="min-width:20px;text-align:center">{{forloop.counter}}</b>
-{% if count > 1 %}
-<button class="outline" style="padding:8px" name="action" value="move_up" aria-label="Move task {{forloop.counter}} up" {% if forloop.first %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 14V2M2 8l6-6 6 6"/></svg></button>
-<button class="outline" style="padding:8px" name="action" value="move_down" aria-label="Move task {{forloop.counter}} down" {% if forloop.counter == count %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 2V14M2 8l6 6 6-6"/></svg></button>
+<b style="min-width:20px;text-align:center">{{note.rank}}</b>
+{% if note.day_count > 1 %}
+<button class="outline" style="padding:8px" name="action" value="move_up" aria-label="Move task {{note.rank}} up" {% if note.rank == 1 %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 14V2M2 8l6-6 6 6"/></svg></button>
+<button class="outline" style="padding:8px" name="action" value="move_down" aria-label="Move task {{note.rank}} down" {% if note.rank == note.day_count %}disabled{% endif %}><svg aria-hidden="true" viewBox="0 0 16 16" style="width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7"><path d="M8 2V14M2 8l6 6 6-6"/></svg></button>
+{% if note.rank > 1 %}<button class="outline" name="action" value="move_first" style="padding:5px 8px;font-size:12px" aria-label="Move task {{note.rank}} to top">Move to top</button>{% endif %}
 {% endif %}</form>
 {% endif %}
-<details style="flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
-<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
+<details {% if note %}id="task-{{note.pk}}"{% endif %} style="scroll-margin-top:90px;flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
+<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
 {% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">Open task ↗</a>{% endif %}
 <form method="post" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
 {% if note %}<input type="hidden" name="priority_id" value="{{note.pk}}">{% endif %}
@@ -48,7 +71,7 @@ setInterval(async () => {
 <div class="pair" style="margin-top:12px">
 <label>Due date (optional){{form.due_date}}{{form.due_date.errors}}</label>
 <label>Due time (Manila, optional){{form.due_time}}{{form.due_time.errors}}</label></div>
-<label style="margin:12px 0;display:block">Task description · {{note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>
+<label style="margin:12px 0;display:block">Task description · {{note.day|default:note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>
 <div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Add task{% endif %}</button>
 {% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
 </form></details></div>

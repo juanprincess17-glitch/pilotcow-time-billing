@@ -5,7 +5,7 @@ from hashlib import sha256
 from django import forms
 from django.db import transaction
 from django.views.decorators.cache import never_cache
-from django.db.models import F, Q, Sum
+from django.db.models import Exists, OuterRef, F, Q, Sum
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import render, redirect, get_object_or_404 as get
 from django.contrib import messages
@@ -77,7 +77,7 @@ def task_progress(day, today, recipients, assignments):
     memberships = defaultdict(set)
     for cid, uid in Client.members.through.objects.values_list("client_id", "user_id"):
         memberships[cid].add(uid)
-    tasks = assignments.filter(day__lte=day).select_related("client").order_by("day", "position", "pk")
+    tasks = assignments.filter(day__lte=day).select_related("client").order_by("position", "day", "pk")
     if day != today:
         tasks = tasks.filter(day=day)
     completions = {(key, uid): stamp.astimezone(zone) if stamp else None
@@ -96,7 +96,16 @@ def task_progress(day, today, recipients, assignments):
                     continue
                 progress.append(dict(employee=people[uid], note=note, line=line, done=done, stamp=stamp))
     progress.sort(key=lambda item: not item["done"])
-    return {"progress": progress, "completed": sum(item["done"] for item in progress),
+    grouped = defaultdict(list)
+    for item in progress:
+        grouped[item["employee"].pk].append(item)
+    groups = []
+    for uid, person in people.items():
+        if uid in grouped:
+            items = grouped[uid]
+            done = sum(item["done"] for item in items)
+            groups.append(dict(person=person, items=items, done=done, pending=len(items)-done))
+    return {"groups": groups, "progress": progress, "completed": sum(item["done"] for item in progress),
             "note_day": day, "local_day": today}
 
 
@@ -180,10 +189,15 @@ def validate(form):
     return form.save(commit=False)
 
 
+def retainer_month():
+    return Exists(Invoice.objects.filter(client_id=OuterRef("client_id"),
+                                         month=OuterRef("sheet__month"), method="Flat fee"))
+
+
 def eligible(c, month):
     return Entry.objects.filter(
         sheet__status="Approved", sheet__month=month, client=c, billable=True, line=None
-    ).order_by("date", "pk")
+    ).filter(~retainer_month()).order_by("date", "pk")
 
 
 def change(r, month, clients):
@@ -311,7 +325,8 @@ def change(r, month, clients):
                 "Set a positive hourly rate.",
             )
             check(
-                not old or old == c.method or not c.entry_set.exists(),
+                not old or old == c.method or (old == "Flat fee" and c.method == "Hourly")
+                or not c.entry_set.exists(),
                 "Billing method is locked once time is logged. Create a new client profile to switch methods.",
             )
             check(
@@ -539,7 +554,11 @@ def home(r):
             status_data = task_progress(note_day, local_day, recipients, assignments)
             if r.method == "GET" and "progress_only" in q:
                 return render(r, "progress.html", status_data)
-            daily_tasks = assignments.filter(day=note_day).select_related("client", "assigned_by").order_by("position", "pk")
+            editable = Q(day=note_day)
+            pending_ids = {row["note"].pk for row in status_data["progress"] if not row["done"]}
+            if note_day == local_day:
+                editable |= Q(pk__in=pending_ids)
+            daily_tasks = assignments.filter(editable).select_related("client", "assigned_by").order_by("position", "day", "pk")
             expanded = q.get("show", "")
             invalid = None
             if r.method == "POST":
@@ -570,23 +589,33 @@ def home(r):
                     raise Http404
                 task = get(daily_tasks, recipient=recipient, pk=int(task_id)) if task_id else None
                 action = r.POST.get("action")
-                if action in ("move_up", "move_down") and task:
+                if action in ("move_up", "move_down", "move_first") and task:
                     with transaction.atomic():
-                        ordered = list(Priority.objects.filter(day=note_day, recipient=recipient).order_by("position","pk"))
-                        visible = set(daily_tasks.filter(recipient=recipient).values_list("pk", flat=True))
-                        slots = [i for i, row in enumerate(ordered) if row.pk in visible]
+                        # Only reorder tasks in this recipient's active list. Managers
+                        # can move their own tasks within their existing slots.
+                        scope = Q(day__lte=note_day) if note_day == local_day else Q(day=note_day)
+                        ordered = list(Priority.objects.filter(scope, recipient=recipient)
+                                       .order_by("position", "day", "pk"))
+                        visible = set(daily_tasks.filter(recipient=recipient, pk__in=pending_ids)
+                                      .values_list("pk", flat=True))
                         if task.pk not in visible:
                             raise Http404
-                        index = slots.index(ordered.index(task))
-                        dest = index + (1 if action == "move_down" else -1)
-                        if 0 <= dest < len(slots):
-                            a, b = slots[index], slots[dest]
-                            ordered[a], ordered[b] = ordered[b], ordered[a]
+                        slots = [i for i, row in enumerate(ordered) if row.pk in visible]
+                        movable = [ordered[i] for i in slots]
+                        index = movable.index(task)
+                        dest = 0 if action == "move_first" else index + (1 if action == "move_down" else -1)
+                        if 0 <= dest < len(slots) and index != dest:
+                            movable.insert(dest, movable.pop(index))
+                            for slot, item in zip(slots, movable):
+                                ordered[slot] = item
+                            changed = []
                             for rank, item in enumerate(ordered):
-                                item.position = rank
-                            Priority.objects.bulk_update(ordered, ["position"])
+                                if item.position != rank:
+                                    item.position = rank
+                                    changed.append(item)
+                            Priority.objects.bulk_update(changed, ["position"])
                     return redirect(f"/?page=Priorities&month={month}&priorities={note_day}&show={target}#group-{target}")
-                submitted = PriorityForm(recipient, r.POST, actor=u, start_day=note_day, auto_id=f"task_{target}_{task_id}_%s")
+                submitted = PriorityForm(recipient, r.POST, actor=u, start_day=task.day if task else note_day, auto_id=f"task_{target}_{task_id}_%s")
                 if action == "clear_priority" and task:
                     task.delete()
                     messages.success(r, "Task removed.")
@@ -597,7 +626,18 @@ def home(r):
                     lines = [v.strip() for v in values.pop("body").splitlines() if v.strip()]
                     with transaction.atomic():
                         if task:
-                            daily_tasks.filter(pk=task.pk).update(body=lines.pop(0), **values)
+                            original_key = next(priority_lines(task))[0]
+                            task.body = lines.pop(0)
+                            for field, value in values.items():
+                                setattr(task, field, value)
+                            task.save(update_fields=["body", *values])
+                            new_key = next(priority_lines(task))[0]
+                            if original_key != new_key:
+                                # Keep existing shared-task checkmarks when revising the original.
+                                marked = PriorityDone.objects.filter(priority=task)
+                                marked.filter(task_key=original_key).exclude(
+                                    employee_id__in=marked.filter(task_key=new_key).values("employee_id")
+                                ).update(task_key=new_key)
                         for line in lines:
                             Priority.objects.create(day=note_day, recipient=recipient, body=line, assigned_by=u, **values)
                     messages.success(r, "Priorities saved.")
@@ -616,6 +656,11 @@ def home(r):
                 key = str(person.pk) if person else "team"
                 name = (person.get_full_name() or person.username) if person else "Team"
                 tasks = grouped_tasks[person.pk if person else None]
+                tasks.sort(key=lambda t: t.pk not in pending_ids)
+                dated = [t for t in tasks if t.pk in pending_ids]
+                for index, row in enumerate(dated, 1):
+                    row.rank = index
+                    row.day_count = len(dated)
                 rows = []
                 for note in [*tasks, None]:
                     initial = dict(client=note.client_id, link=note.link, body=note.body, due_date=note.due_date, due_time=note.due_time) if note else {}
@@ -629,7 +674,7 @@ def home(r):
                 raise PermissionDenied
             notes = Priority.objects.filter(day__lte=local_day).filter(
                 Q(recipient=None) | Q(recipient=u)
-            ).filter(Q(client=None) | Q(client__members=u)).select_related("client").distinct().order_by("recipient_id", "day", "position", "pk")
+            ).filter(Q(client=None) | Q(client__members=u)).select_related("client").distinct().order_by("recipient_id", "position", "day", "pk")
             done = set(PriorityDone.objects.filter(employee=u, priority__day__lte=local_day)
                        .values_list("task_key", flat=True))
             task = r.POST.get("task_key") if r.POST.get("action") == "complete_priority" else None
@@ -878,6 +923,7 @@ def home(r):
                 client=client, month=month
             ).order_by("-pk")
             if client.method == "Hourly":
+                has_retainer = client_invoices.filter(method="Flat fee").exists()
                 ready = list(eligible(client, month))
                 ready_time = total(ready)
                 step = client.increment or 1
@@ -934,7 +980,7 @@ def home(r):
                 for e in entries
                 if e.client_id == c.pk and e.billable and e.sheet.status != "Approved"
             ]
-            if c.method == "Hourly" and waiting:
+            if c.method == "Hourly" and waiting and not Invoice.objects.filter(client=c, month=month, method="Flat fee").exists():
                 pending.append((c, total(waiting)))
         previous_ready = (
             Entry.objects.filter(
@@ -943,6 +989,7 @@ def home(r):
                 billable=True,
                 line=None,
             )
+            .filter(~retainer_month())
             .exclude(sheet__month=month)
             .order_by("-sheet__month")
             .values_list("sheet__month", flat=True)
