@@ -16,6 +16,7 @@
 {% include "priorities.html" %}
 {% endif %}
 <div class="stats">{% for label,t in stats %}<div><i><svg viewBox="0 0 24 24"><use href="{% cycle '#Time' '#bill' '#Review' %}"/></svg></i><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
+{% if u.is_staff %}{% include "activity.html" %}{% endif %}
 <div class="dash">
 {% if u.is_staff %}<section><div class="flex"><h2>Employee time</h2><a href="?page=Employees&month={{month}}">Manage team →</a></div>
 {% for person,all,paid,state in team_rows %}<a class="person" href="?page={% if state == 'No time' %}Employees{% else %}Review{% endif %}&month={{month}}&person={{person.pk}}"><b class="avatar">{{person.first_name.0}}{{person.last_name.0}}</b><div>{{person.get_full_name}}<small>{{state}}</small></div><div>{{all}}<small>{{paid}} billable</small></div></a>{% endfor %}</section>{% endif %}

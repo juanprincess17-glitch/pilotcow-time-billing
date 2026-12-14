@@ -174,6 +174,7 @@ class Preferences(m.Model):
 
 
 class Profile(m.Model):
+    daily_hours = m.PositiveSmallIntegerField(null=True, blank=True)
     is_manager = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     photo = m.TextField(blank=True)
@@ -256,3 +257,8 @@ class EmployeeReminder(m.Model):
 class TeamReminder(m.Model):
     author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL)
     body = m.TextField(max_length=2000)
+
+
+class Presence(m.Model):
+    employee = m.OneToOneField(User, on_delete=m.CASCADE)
+    seen = m.DateTimeField()

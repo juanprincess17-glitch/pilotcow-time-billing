@@ -1,0 +1,45 @@
+<section>
+<style>
+.crew-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.live-head{flex-wrap:wrap;margin-bottom:14px}.live-head h2{margin:0}
+.crew{display:grid;grid-template-columns:1.35fr .8fr 1.4fr minmax(120px,1fr);gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid #eee9f3;font-size:14px;overflow-wrap:anywhere}
+.crew-title,.seen,.live-info{color:#59657b;font-size:13px}
+.crew>:last-child{text-align:right}.logged{font-variant-numeric:tabular-nums}.logged small{display:block;font-size:12px}
+.goal-track{height:6px;background:#eee9f3;border-radius:8px;overflow:hidden;margin:6px 0 3px auto;max-width:148px}.goal-track div{height:100%;border-radius:8px}
+.crew-member{display:flex;align-items:center;gap:11px}.crew-member .avatar{flex:none;object-fit:cover;border-radius:50%}
+.crew .Online{color:#00735d}.crew .Away{color:#904e00}.crew .Offline{color:#5e6678}
+.crew .presence{font-weight:600;font-size:12px}
+.current strong{font-variant-numeric:tabular-nums;color:#702582}
+.live-note{margin-top:14px}
+@media(max-width:780px){
+.crew{grid-template-columns:1fr auto;gap:6px}.crew-title{display:none}.logged{grid-area:1/2}.logged small{display:block;font-weight:400}
+.seen,.current{grid-column:1/-1}.seen:before{content:"Last active · "}.current{font-size:13px}
+}
+</style>
+<div id="teamActivity">{% include "activity_rows.html" %}</div>
+{% if page == "Activity" %}<p>Online means activity in PilotCow within 10 minutes. Away starts at 10 minutes and Offline at 30. A running timer can continue while someone works in another app. Logged totals include saved entries only.</p>{% endif %}
+<script>
+(()=>{
+ const panel=document.getElementById('teamActivity');
+ let start=Date.now(), busy=false;
+ function tick(){
+  panel.querySelectorAll('[data-clock]').forEach(el=>{
+   const n=Number(el.dataset.clock)+Math.floor((Date.now()-start)/1000);
+   el.textContent=[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
+  });
+ }
+ async function refresh(){
+  if(document.hidden||busy)return;
+  busy=true;
+  try{
+   const response=await fetch('/?page={{page}}&activity_only=1',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+   if(!response.ok)throw Error();
+   panel.innerHTML=await response.text();
+   start=Date.now();tick();
+  }catch{panel.querySelector('.live-info').textContent='Activity unavailable. Retrying in 30 seconds.'}
+  finally{busy=false}
+ }
+ tick();setInterval(tick,1000);setInterval(refresh,30000);
+ document.addEventListener('visibilitychange',refresh);
+})();
+</script>
+</section>

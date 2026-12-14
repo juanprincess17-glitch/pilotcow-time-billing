@@ -11,6 +11,7 @@ from .models import Profile
 
 class EmployeeForm(forms.ModelForm):
     is_manager = forms.BooleanField(required=False)
+    daily_hours = forms.IntegerField(required=False, min_value=1, max_value=24)
     monthly_hours = forms.IntegerField(label="Monthly billable hours", initial=40, min_value=1, max_value=744)
     monthly_fee = forms.DecimalField(
         label="Monthly fee (PHP)",
@@ -51,7 +52,7 @@ class EmployeeForm(forms.ModelForm):
             profile = Profile.objects.filter(user=self.instance).first()
             if profile:
                 self.initial["is_manager"] = profile.is_manager
-                for key in ("monthly_fee", "extra", "monthly_hours"):
+                for key in ("daily_hours", "monthly_fee", "extra", "monthly_hours"):
                     self.initial[key] = getattr(profile, key)
             self.fields["clients"].initial = self.instance.client_set.all()
         if self.is_bound and "monthly_hours" not in self.data:
@@ -80,7 +81,7 @@ def save_employee(form):
     user.save()
     Profile.objects.update_or_create(
         user=user,
-        defaults={**{k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra", "monthly_hours")}, "is_manager": form.cleaned_data["is_manager"]},
+        defaults={"daily_hours": form.cleaned_data["daily_hours"] if "daily_hours" in form.data else form.initial.get("daily_hours"), **{k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra", "monthly_hours")}, "is_manager": form.cleaned_data["is_manager"]},
     )
     user.client_set.set(form.cleaned_data["clients"])
 

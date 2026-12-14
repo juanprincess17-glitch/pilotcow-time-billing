@@ -458,10 +458,17 @@ def total(entries):
 def home(r):
     q = r.GET
     u = r.user
+    if r.method == "POST" and r.POST.get("action") == "presence":
+        from django.http import HttpResponse
+        from django.utils import timezone
+        if u.is_staff:
+            raise PermissionDenied
+        Presence.objects.update_or_create(employee=u, defaults={"seen": timezone.now()})
+        return HttpResponse(status=204)
     today = date.today()
     page = q.get("page", "Dashboard" if u.is_staff else "Time")
     nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
-        ["Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
+        ["Activity", "Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
     )
     manager = not u.is_staff and Profile.objects.filter(user=u, is_manager=True).exists()
     if manager:
@@ -474,12 +481,17 @@ def home(r):
             ("", [("Dashboard", "Dashboard", "Dashboard")]),
             ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
                          ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
-            ("Employees", [("Employees", "Team directory", "Employees"), ("Review", "Employee worksheets", "Review"),
+            ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
                            ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
             ("My workspace", [("Time", "My time", "Time"), ("Worksheets", "My worksheets", "Worksheets"),
                               ("Profile", "My profile", "Profile")]),
         ]
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
+    if u.is_staff and page in ("Dashboard", "Activity"):
+        from .activity import snapshot
+        activity = snapshot()
+        if q.get("activity_only"):
+            return render(r, "activity_rows.html", {"activity": activity, "page": page})
     if page == "Daily":
         from zoneinfo import ZoneInfo
         today = datetime.now(ZoneInfo("Asia/Manila")).date()

@@ -1,0 +1,20 @@
+{% load tz %}
+<div class="flex live-head"><div class="crew-heading"><h2>{% if page == "Dashboard" %}Team activity{% else %}Today · {{activity.now|timezone:"Asia/Manila"|date:"M j"}}{% endif %}</h2><span class="pill green">{{activity.online}} online</span></div>
+{% if page == "Dashboard" %}<a href="/?page=Activity">View details →</a>{% else %}<a href="/?page=Daily&day={{activity.now|timezone:'Asia/Manila'|date:'Y-m-d'}}">Daily log →</a>{% endif %}</div>
+<div class="crew crew-title"><span>Employee</span><span>Last active</span><span>Current task</span><span>Logged today</span></div>
+{% for row in activity.rows %}
+<div class="crew">
+<div class="crew-member">{% if row.person.profile.photo %}<img class="avatar" alt="" src="data:image/jpeg;base64,{{row.person.profile.photo}}">{% else %}<b class="avatar">{{row.person.first_name.0}}{{row.person.last_name.0}}</b>{% endif %}
+<div><strong>{{row.person.get_full_name|default:row.person.username}}</strong><small class="presence {{row.state}}">● &nbsp;{{row.state}}</small></div></div>
+<div class="seen">{{row.last}}{% if page == "Activity" and row.person.presence.seen %}<small>{{row.person.presence.seen|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}</div>
+<div class="current">{% if row.clock %}<b>{{row.clock.client}}</b> · {{row.clock.task}}<small><strong data-clock="{{row.seconds}}"></strong> · Timer running</small>{% if page == "Activity" %}<small>Started {{row.clock.started|timezone:"Asia/Manila"|date:"M j · g:i A"}} · {{row.clock.billable|yesno:"Billable,Non-billable"}}</small>{% endif %}{% else %}<small>No running timer</small>{% endif %}</div>
+<div class="logged">
+<strong>{{row.total}}{% if row.goal %} / {{row.goal}}h{% endif %}</strong>
+{% if row.goal %}
+<div class="goal-track"><div style="width:{{row.percent}}%;background:{% if row.met %}#08785e{% else %}#75409c{% endif %}"></div></div>
+{% if row.met %}<small class="Online">✓ Goal met</small>{% else %}<small>{% if row.empty %}No time logged{% else %}{{row.remaining}} left{% endif %}</small>{% endif %}
+{% else %}<small><a href="/?page=Employees&person={{row.person.pk}}#employee">Set daily goal</a></small>{% endif %}
+</div>
+</div>
+{% empty %}<p>No active employee accounts.</p>{% endfor %}
+<small class="live-note">Saved hours today · Includes non-billable time · Excludes running timers</small><small class="live-info">Updated {{activity.now|timezone:"Asia/Manila"|date:"g:i:s A"}} Manila · Refreshes every 30 seconds</small>

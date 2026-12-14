@@ -16,6 +16,9 @@
 {% if person %}<p><a href="?page=Employees&person={{person.pk}}&month={{month}}&bank">View bank details →</a></p>{% endif %}
 </section>
 <div>
+<section><h2>Daily goal</h2>
+<label>Hours per day{{employee_form.daily_hours}}</label>{{employee_form.daily_hours.errors}}
+<small>Enter whole hours, such as 4 or 8. Leave blank for no target. Counts all saved time and does not affect payroll.</small></section>
 <section><h2>Monthly pay</h2>
 <label>Monthly billable hours{{employee_form.monthly_hours}}</label>{{employee_form.monthly_hours.errors}}
 <div class="pair"><label>Monthly fee (PHP){{employee_form.monthly_fee}}</label><label>Overtime (PHP/hour){{employee_form.extra}}</label></div>
