@@ -2,7 +2,12 @@
 <section class="welcome">
 {% if profile.photo %}<img class="avatar large" src="data:image/jpeg;base64,{{profile.photo}}" alt="">{% else %}<b class="avatar large">{{u.first_name.0}}{{u.last_name.0}}</b>{% endif %}
 <div>
-<h2>Hi, {{u.get_full_name|default:u.username}}! <span aria-hidden="true">👋</span></h2>
+<style>
+#myPresence{vertical-align:middle;margin-left:6px;font-size:12px;letter-spacing:normal}
+#myPresence[data-state="Online"]{background:#dcf8ed;color:#00664d}
+#myPresence[data-state="Away"]{background:#fff1d8;color:#824800}
+</style>
+<h2>Hi, {{u.get_full_name|default:u.username}}! <span aria-hidden="true">👋</span> <span id="myPresence" role="status" class="pill" title="Your recent activity in PilotCow">Checking…</span></h2>
 <p>{% if running %}Your timer is ticking for {{running.client}}. Happy creating!
 {% elif sheet.status == "Approved" %}That’s a wrap! Your {{first|date:"F"}} worksheet is approved.
 {% elif sheet.status == "Submitted" %}Your {{first|date:"F"}} worksheet is in for review. Nice work!
@@ -13,6 +18,23 @@
 </div>
 <a class="outline" href="?page=Profile&edit_profile">Edit profile</a>
 </section>
+<section id="myDaily" aria-label="Daily time">{% include "my_daily.html" %}</section>
+<script>
+(()=>{
+ const card=document.getElementById('myDaily');
+ async function refreshDaily(){
+  if(document.hidden) return;
+  try {
+   const response=await fetch('/?page=Dashboard&daily_only=1',{cache:'no-store',redirect:'error'});
+   if(!response.ok) return;
+   const html=await response.text();
+   if(html.includes('data-daily-total') && card.innerHTML!==html) card.innerHTML=html;
+  } catch {}
+ }
+ setInterval(refreshDaily,60000);
+ document.addEventListener('visibilitychange',refreshDaily);
+})();
+</script>
 {% include "priorities.html" %}
 {% endif %}
 <div class="stats">{% for label,t in stats %}<div><i><svg viewBox="0 0 24 24"><use href="{% cycle '#Time' '#bill' '#Review' %}"/></svg></i><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>

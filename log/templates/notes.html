@@ -1,37 +1,42 @@
-{% if due_tomorrow %}
-<section style="background:#fff8ed;border-left:4px solid #db8525;overflow-wrap:anywhere" aria-label="Deadline reminder">
-<div class="flex" style="flex-wrap:wrap;gap:6px">
-<h2 style="color:#87460e">Due tomorrow</h2><small>{{tomorrow|date:"l, M j"}}</small>
+{% if notes and visible_reminders %}<div class="daily-columns">{% endif %}
+{% if notes %}
+<section class="agenda">
+<div class="agenda-head"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><use href="#Priorities"/></svg><h2>Today’s priorities</h2><small>{{local_day|date:"D, M j"}}</small></div>
+<div class="agenda-list">
+{% for note in notes %}{% for key,line in note.tasks %}
+<div class="priority-row">
+<label class="task-check"><input type="checkbox" aria-label="Complete {{line}}" value="{{key}}"></label>
+<div class="task-content">
+<div class="task-meta"><b class="rank"></b>{% if note.client %}<strong>{{note.client}}</strong>{% endif %}<span>{{note.recipient_id|yesno:"For you,Team,Team"}}</span>{% if note.day < local_day %}<span>From {{note.day|date:"M j"}}</span>{% endif %}</div>
+<div class="task-name">{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">{{line}} <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 13L13 3M4 3H13V12"/></svg></a>{% else %}{{line}}{% endif %}</div>
 </div>
-{% for note in due_tomorrow %}{% for key,line in note.tasks %}
-<div style="display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-top:10px">
-<div style="flex:1 1 220px">{% if note.client %}<strong>{{note.client}}</strong> · {% endif %}{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;text-underline-offset:3px">{{line}}</a>{% else %}{{line}}{% endif %}</div>
-{% if note.due_time %}<b style="color:#87460e">{{note.due_time|time:"g:i A"}} PHT</b>{% endif %}
+{% if note.due_date %}{% with status=note.deadline_status %}
+<div class="task-due {% if status == 'Overdue' %}late{% elif status == 'Due today' or note.due_date == tomorrow %}soon{% endif %}">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><use href="#cal"/></svg>
+<span>{% if note.due_date == tomorrow %}Due tomorrow{% elif status == "Due" %}Due {{note.due_date|date:"M j"}}{% else %}{{status}}{% endif %}{% if note.due_time %} · {{note.due_time|time:"g:i A"}} PHT{% endif %}</span></div>
+{% endwith %}{% endif %}
 </div>
 {% endfor %}{% endfor %}
-</section>
-{% endif %}
-{% if notes %}
-<section style="background:linear-gradient(110deg,#fbf6ff,#fff7fb);border-left:4px solid #c2266f">
-<div class="flex"><h2>Today’s priorities</h2><small>{{local_day|date:"D, M j"}}</small></div>
-{% for note in notes %}
-{% ifchanged note.recipient_id note.client_id note.day %}<div style="margin-top:15px"><strong style="color:#85215e">{{note.recipient_id|yesno:"For you,Team,Team"}}</strong> {% if note.client %}<span class="pill">{{note.client}}</span>{% endif %}{% if note.day < local_day %} <small style="display:inline">From {{note.day|date:"M j"}}</small>{% endif %}</div>{% endifchanged %}
-{% for key,line in note.tasks %}
-<div class="priority-row">
-<input type="checkbox" aria-label="Complete {{line}}" value="{{key}}">
-<div style="min-width:0">{% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">{{line}}<span aria-hidden="true"> <svg viewBox="0 0 16 16" style="width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.8;vertical-align:middle"><path d="M3 13L13 3M4 3H13V12"/></svg></span></a>{% else %}<span>{{line}}</span>{% endif %}{% include 'deadline.html' %}</div>
 </div>
-{% endfor %}
-{% endfor %}
 </section>
 {% endif %}
+{% if visible_reminders %}<div class="reminder-stack">
 {% for reminder in visible_reminders %}
-<section aria-label="Reminder" style="background:linear-gradient(105deg,#f5efff,#fff6fb);border-left:4px solid #9657c6;overflow-wrap:anywhere">
-<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+<section class="message-card {% if reminder.employee_id %}personal-note{% else %}team-note{% endif %}" aria-label="{% if reminder.employee_id %}Personal reminder{% else %}Team reminder{% endif %}">
+<details id="message-{{reminder.employee_id|default:'team'}}">
+<summary>
 {% with admin=reminder.author %}
-{% if admin.profile.photo %}<img class="avatar large" style="width:36px;height:36px;object-fit:cover;flex:none" alt="{{admin.get_full_name}}" src="data:image/jpeg;base64,{{admin.profile.photo}}">
-{% else %}<b class="avatar large" style="width:36px;height:36px;flex:none">{% if admin %}{{admin.first_name.0|default:admin.username.0}}{% else %}A{% endif %}{{admin.last_name.0}}</b>{% endif %}
-<h3 style="color:#652883;margin:0;font-size:15px">{% if not reminder.employee_id %}Team reminder{% else %}Reminder{% endif %} · {% if admin %}{{admin.get_full_name|default:admin.username}}{% else %}Admin{% endif %}</h3>{% endwith %}</div>
-<div style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55">{{reminder.body}}</div>
+{% if admin.profile.photo %}<img class="avatar" alt="" src="data:image/jpeg;base64,{{admin.profile.photo}}">
+{% else %}<b class="avatar" aria-hidden="true">{% if admin %}{{admin.first_name.0|default:admin.username.0}}{% else %}A{% endif %}{{admin.last_name.0}}</b>{% endif %}
+<span class="message-title"><strong><svg class="audience" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">{% if reminder.employee_id %}<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>{% else %}<use href="#Employees"/>{% endif %}</svg>{% if not reminder.employee_id %}Team reminder{% else %}Personal reminder{% endif %} · {% if admin %}{{admin.get_full_name|default:admin.username}}{% else %}Admin{% endif %}</strong>
+<span class="snippet">{{reminder.body|truncatechars:100}}</span></span>
+{% endwith %}
+<span class="message-toggle"><span class="expand">Open</span><span class="collapse">Close</span>
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6l5 5 5-5"/></svg></span>
+</summary>
+<div class="message-body">{{reminder.body}}</div>
+</details>
 </section>
 {% endfor %}
+</div>{% endif %}
+{% if notes and visible_reminders %}</div>{% endif %}

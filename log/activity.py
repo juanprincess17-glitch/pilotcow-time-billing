@@ -6,6 +6,10 @@ from .models import User, Entry, duration
 MANILA = ZoneInfo("Asia/Manila")
 
 
+def presence_state(minutes):
+    return "Offline" if minutes is None or minutes >= 30 else "Away" if minutes >= 10 else "Online"
+
+
 def snapshot():
     now = timezone.now().astimezone(MANILA)
     logged = dict(Entry.objects.filter(date=now.date()).values_list("sheet__owner_id")
@@ -16,7 +20,7 @@ def snapshot():
     for person in people:
         seen = getattr(getattr(person, "presence", None), "seen", None)
         minutes = int((now-seen).total_seconds() // 60) if seen else None
-        state = "Offline" if minutes is None or minutes >= 30 else "Away" if minutes >= 10 else "Online"
+        state = presence_state(minutes)
         last = ("No activity yet" if seen is None else "Just now" if minutes < 1 else
                 f"{minutes} min ago" if minutes < 60 else seen.astimezone(MANILA).strftime("%b %d, %I:%M %p"))
         clock = getattr(person, "runningtimer", None)

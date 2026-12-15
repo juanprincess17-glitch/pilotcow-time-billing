@@ -18,11 +18,38 @@
 <main class="wrap">{% for m in messages %}<div class="notice {{m.tags}}">{{m}}</div>{% endfor %}{% if running %}{% include 'timer.html' %}{% endif %}{% block content %}{% endblock %}{% if nav and not u.is_staff %}<small>Admins can see your last activity in PilotCow and your running timer.</small>
 <script>
 (() => {
- let last = 0;
+ const badge=document.getElementById('myPresence');
+ let last=0, version=0;
+ function display(state){
+  if(!badge || badge.dataset.state===state) return;
+  badge.dataset.state=state;
+  badge.textContent=state;
+ }
+ async function update(write){
+  const id=++version;
+  try {
+   const options={redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)};
+   if(write){
+    options.method='POST';
+    options.body=new URLSearchParams({action:'presence',csrfmiddlewaretoken:'{{csrf_token}}'});
+   }
+   const response=await fetch(write?'/':'/?my_presence=1',options);
+   if(!response.ok || (write && response.status!==204)) throw Error();
+   const state=write?'Online':(await response.json()).state;
+   if(id===version) display(state);
+  } catch {
+   if(id===version){last=0;display(navigator.onLine?'Status unavailable':'Offline');}
+  }
+ }
  function signal(){
   if(document.hidden || Date.now()-last < 30000) return;
   last=Date.now();
-  fetch('/',{method:'POST',body:new URLSearchParams({action:'presence',csrfmiddlewaretoken:'{{csrf_token}}'}),redirect:'error'}).catch(()=>{last=0});
+  update(true);
+ }
+ if(badge){
+  setInterval(()=>{if(!document.hidden && Date.now()-last>=30000) update(false)},30000);
+  window.addEventListener('offline',()=>{version++;last=0;display('Offline')});
+  window.addEventListener('online',()=>update(false));
  }
  for(const event of ['pointerdown','keydown','scroll','visibilitychange']) document.addEventListener(event,signal,{passive:true,capture:true});
  signal();

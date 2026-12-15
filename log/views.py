@@ -472,6 +472,13 @@ def total(entries):
 def home(r):
     q = r.GET
     u = r.user
+    if r.method == "GET" and "my_presence" in q:
+        from django.http import JsonResponse
+        from django.utils import timezone
+        from .activity import presence_state
+        seen = Presence.objects.filter(employee=u).values_list("seen", flat=True).first()
+        minutes = int((timezone.now()-seen).total_seconds() // 60) if seen else None
+        return JsonResponse({"state": presence_state(minutes)})
     if r.method == "POST" and r.POST.get("action") == "presence":
         from django.http import HttpResponse
         from django.utils import timezone
@@ -568,6 +575,14 @@ def home(r):
     if page == "Priorities" or (not u.is_staff and page in ("Dashboard", "Time")):
         from zoneinfo import ZoneInfo
         local_day = datetime.now(ZoneInfo("Asia/Manila")).date()
+        if page == "Dashboard" and not u.is_staff:
+            saved = Entry.objects.filter(sheet__owner=u, date=local_day).aggregate(n=Sum("minutes"))["n"] or 0
+            target = Profile.objects.filter(user=u).values_list("daily_hours", flat=True).first()
+            daily_summary = dict(day=local_day, logged=duration(saved), goal=target,
+                                 percent=min(100, saved * 100 // (target * 60)) if target else 0,
+                                 left=duration(target * 60 - saved) if target and saved < target * 60 else "")
+            if r.method == "GET" and "daily_only" in q:
+                return render(r, "my_daily.html", {"daily_summary": daily_summary})
         if page == "Priorities" and (u.is_staff or manager):
             try:
                 note_day = date.fromisoformat(q.get("priorities", local_day.isoformat()))
