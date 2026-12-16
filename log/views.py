@@ -323,6 +323,15 @@ def change(r, month, clients):
                 r, "Reporting rate updated. Invoice amounts are unchanged."
             )
             return f"/?page=Clients&month={month}"
+        if action == "salary_date":
+            s = get(Sheet, pk=int(p["id"]), month=month)
+            check(s.status == "Approved" and not s.paid_at, "Select an approved, unpaid worksheet.")
+            value = p["expected_salary"]
+            s.expected_salary = date.fromisoformat(value) if value else None
+            s.save(update_fields=["expected_salary"])
+            Event.objects.create(sheet=s, actor=u, detail=f"Expected salary arrival {value or 'cleared'}")
+            messages.success(r, "Salary date saved." if value else "Salary date cleared.")
+            return f"/?page=Review&month={month}&show_sheet={s.pk}#salary-{s.pk}"
         if action in ("pay_sheet", "pay_invoice"):
             finance.payment(u, p, month)
             return r.get_full_path()
@@ -481,9 +490,12 @@ def change(r, month, clients):
             return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
         else:
             raise Http404
+    s.expected_salary = None
     s.status = status
     s.save()
     Event.objects.create(sheet=s, actor=u, detail=f"{action} {why}")
+    if action == "approve":
+        return f"/?page=Review&month={month}&show_sheet={s.pk}#salary-{s.pk}"
     return f'/?page={"Worksheets" if action=="submit" else "Review"}&month={month}'
 
 
@@ -511,7 +523,7 @@ def home(r):
         Presence.objects.update_or_create(employee=u, defaults={"seen": timezone.now()})
         return HttpResponse(status=204)
     today = date.today()
-    page = q.get("page", "Dashboard" if u.is_staff else "Time")
+    page = q.get("page", "Time" if "edit" in q else "Dashboard")
     nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
         ["History", "Activity", "Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
     )
@@ -524,17 +536,25 @@ def home(r):
     if u.is_staff:
         admin_groups = [
             ("", [("Dashboard", "Dashboard", "Dashboard"), ("History", "History", "cal")]),
+            ("My workspace", [("Time", "My time", "Time"), ("Worksheets", "My worksheets", "Worksheets"),
+                              ("Profile", "My profile", "Profile")]),
             ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
                          ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
             ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
                            ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
-            ("My workspace", [("Time", "My time", "Time"), ("Worksheets", "My worksheets", "Worksheets"),
-                              ("Profile", "My profile", "Profile")]),
         ]
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
     if u.is_staff and page in ("Dashboard", "Activity"):
-        from .activity import snapshot
-        activity = snapshot()
+        from .activity import snapshot, MANILA
+        period = None
+        if q.get("span") == "month":
+            try:
+                period = datetime.strptime(q.get("month") or datetime.now(MANILA).strftime("%Y-%m"), "%Y-%m").date()
+                if not 1900 <= period.year <= 9998:
+                    raise Http404
+            except ValueError:
+                raise Http404
+        activity = snapshot(period)
         if page == "Dashboard":
             activity["finished"] = daily_completions(activity["now"])
         if q.get("activity_only"):
@@ -941,10 +961,16 @@ def home(r):
     if r.method == "POST":
         try:
             with transaction.atomic():
-                return redirect(change(r, month, clients))
+                destination = change(r, month, clients)
+                if page == "Dashboard" and not u.is_staff and r.POST.get("action") in ("log","start_timer","stop_timer","cancel_timer"):
+                    destination = destination.replace("?page=Time", "?page=Dashboard")
+            if r.POST.get("action") == "submit":
+                r.session["worksheet_submitted"] = month
+            return redirect(destination)
         except (ValueError, KeyError) as ex:
             messages.error(r, str(ex))
             return redirect(r.get_full_path())
+    just_submitted = page == "Worksheets" and r.session.pop("worksheet_submitted", None) == month
     sheets = Sheet.objects.filter(month=month)
     sheet = sheets.filter(owner=u).first()
     entries = Entry.objects.filter(sheet__month=month).select_related(
@@ -953,6 +979,13 @@ def home(r):
     if page == "Dashboard":
         if not u.is_staff:
             entries = entries.filter(sheet__owner=u)
+            by_day = {}
+            salary_notice = sheet
+            if first == local_day.replace(day=1) and (not sheet or sheet.status == "Draft"):
+                salary_notice = Sheet.objects.filter(
+                    owner=u, month=prev.strftime("%Y-%m"), paid_at__isnull=True,
+                    status__in=["Submitted", "Approved"]
+                ).first()
         bars = team.rollup(entries)
         stats = [
             ("Total time", total(entries)),
@@ -1026,6 +1059,15 @@ def home(r):
         for item in entries:
             day_minutes[item.date.isoformat()] += item.minutes
         by_day = {k: duration(v) for k, v in day_minutes.items()}
+        if page == "Time" and not u.is_staff:
+            from .activity import month_points
+            days = [first + timedelta(days=i) for i in range((nxt-first).days)]
+            values = [day_minutes.get(d.isoformat(), 0) for d in days]
+            count = sum(v > 0 for v in values)
+            personal_stats = dict(person=u, count=count,
+                trend=month_points(days, values, max(480, max(values)), local_day),
+                average=duration(round(sum(values)/count)) if count else "—",
+                other=total(e for e in entries if not e.billable))
         correction = None
         if sheet and sheet.status == "Returned":
             correction = (

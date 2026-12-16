@@ -9,7 +9,16 @@
 {% if page == "History" %}{% include "history.html" %}{% elif page == "Activity" %}{% include "activity.html" %}{% elif page == "Priorities" %}{% include "priorities.html" %}{% elif page == "Daily" %}{% include 'daily.html' %}{% elif page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
 {% elif page == 'Employees' %}{% include 'employees.html' %}
 {% elif page == 'Time' or page == 'Worksheets' %}
-{% if page == 'Time' and not u.is_staff %}{% include 'priorities.html' %}{% endif %}
+{% if just_submitted and sheet.status == "Submitted" %}
+<dialog id="worksheetSuccess" aria-labelledby="submissionTitle" aria-describedby="submissionNote" style="text-align:center;padding:32px 26px">
+<div aria-hidden="true" style="margin:0 auto 18px;background:#e2f8ef;color:#00785d;border-radius:50%;width:56px;line-height:56px;font-size:30px">✓</div>
+<h2 id="submissionTitle" style="font-size:22px;text-wrap:balance">You have submitted this month’s worksheet!</h2>
+<p id="submissionNote">Your {{first|date:"F Y"}} worksheet is awaiting admin approval.</p>
+<form method="dialog"><button autofocus style="margin-top:8px;min-width:130px">Got it</button></form>
+</dialog>
+<script>document.getElementById('worksheetSuccess').showModal()</script>
+{% endif %}
+
 <div class="stats">
 <div><i><svg viewBox="0 0 24 24"><use href="#Time"/></svg></i><div id="daily">{% if day == today %}Today{% else %}{{day|date:"M j"}}{% endif %}<strong>{{daily}}</strong></div></div>
 <div><i><svg viewBox="0 0 24 24"><use href="#cal"/></svg></i><div>Month total<strong>{{monthly}}</strong></div></div>
@@ -17,112 +26,14 @@
 </div>
 {% if sheet.status == 'Returned' %}<div class="notice">Returned for corrections · {{correction.detail}}</div>{% endif %}
 {% if page == 'Time' and sheet.status != 'Approved' %}
-<section><div class="flex"><h2>{% if entry %}Edit entry{% else %}Log time{% endif %}</h2>
-{% if not entry and not running %}<div class="segment mode">
-<button type="button" id="manualMode" aria-pressed="true">Manual</button>
-<button type="button" id="timerMode" aria-pressed="false"><svg viewBox="0 0 24 24"><use href="#Time"/></svg>Timer</button>
-</div>{% endif %}</div>
-<form method="post" id="logform">{% csrf_token %}<input type="hidden" name="id" value="{{entry.pk}}">
-<input type="hidden" name="zone" value="UTC">
-<p class="timer-help" hidden>Starts now on your local date. Stop to save to the start date, rounded to the nearest minute (minimum 1 minute).</p>
-<div class="row log">
-<label>Work date<input type="date" name="date" value="{{day|date:'Y-m-d'}}" required></label>
-<label>Client<select name="client" required><option value="">Select client</option>{% for c in clients %}<option value="{{c.pk}}" data-internal="{% if c.method == 'Internal' %}yes{% else %}no{% endif %}" {% if entry.client == c %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label>
-<label>Task description<input name="task" value="{{entry.task}}" placeholder="What did you work on?" maxlength="240" required></label>
-<label>Duration<div class="duration"><input aria-label="Hours" name="hours" type="number" inputmode="numeric" min="0" max="24" value="{{hours}}" placeholder="0">h<input aria-label="Minutes" name="minutes" type="number" inputmode="numeric" min="0" max="59" value="{{minutes}}" placeholder="00">m</div></label>
-</div>
-{% if entry %}<label>Reason for change<input name="reason" required></label>{% endif %}
-<p role="status" id="billing-note" class="notice" hidden></p>
-<div class="flex foot"><label class="toggle"><input type="checkbox" aria-describedby="billing-note" {% if entry.client.method == 'Internal' %}disabled{% endif %} name="billable" {% if not entry or entry.billable %}checked{% endif %}><span id="billing-state">Billable</span></label>
-<script>
-(()=>{
- const form=document.getElementById('logform'), client=form.elements.client, toggle=form.elements.billable;
- const note=document.getElementById('billing-note'), label=document.getElementById('billing-state');
- let choice=toggle.disabled || toggle.checked;
- function refresh(){
-   const option=client.selectedOptions[0];
-   const internal=option?.dataset.internal==='yes';
-   toggle.disabled=internal;
-   toggle.checked=!internal && choice;
-   label.textContent=toggle.checked?'Billable':'Non-billable';
-   note.hidden=!internal;
-   note.textContent=internal ? option.text+' is internal. This time counts toward total hours, but not client invoices or billable overtime.' : '';
- }
- client.addEventListener('change',refresh);
- toggle.addEventListener('change',()=>{choice=toggle.checked;refresh()});
- refresh();
-})();
-</script>
-<details class="link" {% if entry.link %}open{% endif %}><summary><svg viewBox="0 0 24 24"><path d="M10 14l4-4m-5 1-3 3a4 4 0 0 0 6 6l4-4m-1-3 3-3a4 4 0 0 0-6-6L8 8"/></svg>Work link</summary><small>Optional · Paste a link to your work from any website.</small><input type="url" aria-label="Work link" maxlength="2048" name="link" placeholder="https://…" value="{{entry.link}}">
-{% if not entry %}<button class="outline" type="button" id="lookup">Import from ClickUp</button> <button class="outline" type="button" id="sample">Try sample</button>
-<input type="hidden" name="timer"><div id="taskpreview" aria-live="polite"><p>ClickUp only · Preview completed timers for {{first|date:"F Y"}}. Live access requires a connected account. Try sample works offline.</p></div>
-<script>
-const fields=document.getElementById('logform').elements, url=fields.link, preview=document.getElementById('taskpreview');
-url.oninput=()=>{fields.timer.value='';preview.replaceChildren()};
-document.getElementById('lookup').onclick=async()=>{
- const link=url.value.trim();
- preview.textContent='Checking timers…';
- try{
- const response=await fetch('/clickup/preview/',{method:'POST',body:new URLSearchParams({link,month:"{{month}}",csrfmiddlewaretoken:fields.csrfmiddlewaretoken.value})});
- const data=await response.json();
- if(url.value.trim()!==link)return;
- if(data.link)url.value=data.link;
- preview.textContent=data.error||(!data.records.length?'No completed timers for your account in {{first|date:"F Y"}}.':'');
- for(const timer of data.records||[]){
- const line=document.createElement('p');
- line.textContent=timer.date+' · '+timer.task+' · '+Math.floor(timer.minutes/60)+'h '+timer.minutes%60+'m ';
- const use=document.createElement('button');
- use.type='button';use.disabled=timer.used;use.textContent=timer.used?'Already added':'Use this timer';
- use.onclick=()=>{
- fields.timer.value=timer.token;fields.task.value=timer.task;fields.hours.value=Math.floor(timer.minutes/60);fields.minutes.value=timer.minutes%60;fields.date.value=timer.date;
- if(timer.client)fields.client.value=[...fields.client.options].find(o=>o.text===timer.client)?.value||'';
- fields.client.dispatchEvent(new Event('change'));
- preview.textContent='Check the date, client and duration above, then select Add entry.';
- };
- line.append(use);preview.append(line);
- }
- }catch{preview.textContent='Preview unavailable. Retry or log manually.'}
-};
-document.getElementById('sample').onclick=()=>{url.value='https://app.clickup.com/t/pc-demo-01';url.oninput();document.getElementById('lookup').click()};
-</script>{% endif %}</details>
-{% if entry %}<a href="?page=Time&month={{month}}">Cancel</a>{% endif %}<button id="logsubmit" name="action" value="log">{% if entry %}Save changes{% else %}<span>＋</span> Add entry{% endif %}</button></div></form></section>
-{% if not entry and not running %}
-<script>
-(()=>{
- const form=document.getElementById('logform'), manual=document.getElementById('manualMode'),timer=document.getElementById('timerMode'),save=document.getElementById('logsubmit');
- const help=form.querySelector('.timer-help'),link=form.querySelector('.link'),summary=link.querySelector('summary'),original=summary.innerHTML,originalSave=save.innerHTML;
- form.elements.zone.value=Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
- function mode(on){
-   manual.setAttribute('aria-pressed',!on);
-   timer.setAttribute('aria-pressed',on);
-   form.classList.toggle('timing',on);help.hidden=!on;
-   for(const key of ['date','hours','minutes','timer'])form.elements[key].disabled=on;
-   for(const id of ['lookup','sample','taskpreview'])document.getElementById(id).hidden=on;
-   summary.innerHTML=original;
-   save.value=on?'start_timer':'log';
-   save.innerHTML=on?'▶ &nbsp;Start timer':originalSave;
-   form.elements.task.placeholder=on?'What are you working on?':'What did you work on?';
- }
- timer.onclick=()=>mode(true);manual.onclick=()=>mode(false);
-})();
-</script>
+{% include "log_form.html" %}
 {% endif %}
-{{by_day|json_script:"minutes-by-date"}}
-<script>
-const totals = JSON.parse(document.getElementById('minutes-by-date').textContent);
-document.querySelector('[name=date]').onchange = function(){
-  if (!this.value) return;
-  if (!this.value.startsWith('{{month}}')) {
-    if(confirm('Switch months? This will clear the entry form.')) location='?month='+this.value.slice(0,7)+'&day='+this.value;
-    else this.value=this.defaultValue;
-    return;
-  }
-  const daily=document.getElementById('daily');
-  daily.firstChild.textContent=this.valueAsDate.toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
-  daily.lastElementChild.textContent=totals[this.value]||'0h 00m';
-};
-</script>
+{% if personal_stats %}
+<section><div class="flex"><h2>Daily hours · {{first|date:"F Y"}}</h2><span class="pill green">{{personal_stats.count}} day{{personal_stats.count|pluralize}} logged</span></div>
+{% include "hours_graph.html" with row=personal_stats personal=True %}
+<small>Average per day logged · {{personal_stats.average}} &nbsp; · &nbsp; Non-billable · {{personal_stats.other}}</small></section>
 {% endif %}
+{% if personal_stats %}{% include "priorities.html" %}{% endif %}
 <section class="flush"><div class="flex pad"><h2>{% if page == 'Time' %}Time entries{% else %}{{first|date:'F'}} worksheet{% endif %}</h2><span class="pill {{sheet.status}}">{{sheet.status|default:"Draft"}}</span>
 {% if sheet %}<div class="actions">{% if page == 'Worksheets' %}{% include "actions.html" %}{% endif %}
 {% if sheet.status == 'Draft' or sheet.status == 'Returned' %}<form method="post">{% csrf_token %}<button class="outline" name="action" value="submit">Submit month →</button></form>{% endif %}</div>{% endif %}</div>
@@ -149,7 +60,7 @@ document.querySelector('[name=date]').onchange = function(){
 <section class="flush">{% include 'entries.html' %}</section>
 {% endif %}{% elif page == 'Review' %}
 <section><h2>{{first|date:"F Y"}}</h2><div class="figures"><div>Worksheets<b>{{sheets|length}}</b></div><div>Approved and unpaid<b>PHP {{due_total}}</b></div><div>Paid<b>PHP {{paid_total}}</b></div></div><small>Demo rates · Payment tracking only. Mark paid after processing payment separately. Amounts exclude hours without a configured rate.</small></section>
-{% if q.person %}<p><a href="?page=Review&month={{month}}">← All employee worksheets</a></p>{% endif %}{% for s in sheets %}<details class="panel" {% if s.status == 'Submitted' or q.person %}open{% endif %}><summary>{{s.owner.get_full_name}} · {{s.total}} <span class="pill {{s.status}}">{{s.status}}</span>{% if s.paid_at %}<span class="pill Paid">Paid · PHP {{s.pay.total}}</span>{% elif s.status == 'Approved' %}<span class="pill Pending">Payment pending</span>{% endif %}<a class="outline direct" href="?page=Review&month={{month}}&person={{s.owner_id}}&pdf">Download PDF</a></summary>
+{% if q.person %}<p><a href="?page=Review&month={{month}}">← All employee worksheets</a></p>{% endif %}{% for s in sheets %}<details class="panel" {% if s.status == 'Submitted' or q.person or q.show_sheet == s.pk|stringformat:"s" %}open{% endif %}><summary>{{s.owner.get_full_name}} · {{s.total}} <span class="pill {{s.status}}">{{s.status}}</span>{% if s.paid_at %}<span class="pill Paid">Paid · PHP {{s.pay.total}}</span>{% elif s.status == 'Approved' %}<span class="pill Pending">Payment pending</span>{% endif %}<a class="outline direct" href="?page=Review&month={{month}}&person={{s.owner_id}}&pdf">Download PDF</a></summary>
 <div class="actions review-actions">{% include "actions.html" %}</div>{% include 'pay.html' %}{% include 'entries.html' with entries=s.entry_set.all %}
 {% if s.status == 'Submitted' or s.status == 'Approved' and not s.paid_at %}
 <form method="post" class="flex foot">{% csrf_token %}<input type="hidden" name="id" value="{{s.pk}}"><input name="reason" placeholder="Reason for return or reopening" required>

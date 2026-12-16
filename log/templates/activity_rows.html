@@ -1,13 +1,27 @@
 {% load tz %}
+{% if activity.period %}{% include "month_crew.html" %}{% else %}
 <div class="flex live-head"><div class="crew-heading"><h2>{% if page == "Dashboard" %}Team activity{% else %}Today · {{activity.now|timezone:"Asia/Manila"|date:"M j"}}{% endif %}</h2><span class="pill green">{{activity.online}} online</span></div>
 {% if page == "Dashboard" %}<a href="/?page=Activity">View details →</a>{% else %}<a href="/?page=Daily&day={{activity.now|timezone:'Asia/Manila'|date:'Y-m-d'}}">Daily log →</a>{% endif %}</div>
-<div class="crew crew-title"><span>Employee</span><span>Last active</span><span>Current task</span><span>Logged today</span></div>
+<div class="crew crew-title"><span>Employee</span><span>Last active</span><span>Current task</span><span>Last 7 days</span><span>Logged today</span></div>
 {% for row in activity.rows %}
 <div class="crew">
 <div class="crew-member">{% if row.person.profile.photo %}<img class="avatar" alt="" src="data:image/jpeg;base64,{{row.person.profile.photo}}">{% else %}<b class="avatar">{{row.person.first_name.0}}{{row.person.last_name.0}}</b>{% endif %}
 <div><strong>{{row.person.get_full_name|default:row.person.username}}</strong><small class="presence {{row.state}}">● &nbsp;{{row.state}}</small></div></div>
 <div class="seen">{{row.last}}{% if page == "Activity" and row.person.presence.seen %}<small>{{row.person.presence.seen|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}</div>
 <div class="current">{% if row.clock %}<b>{{row.clock.client}}</b> · {{row.clock.task}}<small><strong data-clock="{{row.seconds}}"></strong> · Timer running</small>{% if page == "Activity" %}<small>Started {{row.clock.started|timezone:"Asia/Manila"|date:"M j · g:i A"}} · {{row.clock.billable|yesno:"Billable,Non-billable"}}</small>{% endif %}{% else %}<small>No running timer</small>{% endif %}</div>
+<div class="weekly">
+<svg class="weekline" viewBox="0 0 182 64" role="group" aria-label="Daily saved hours for {{row.person.get_full_name}}">
+<path d="M13 6H169 M13 24H169 M13 41H169" stroke="#eee9f3"/>
+<polyline points="{% for point in row.trend %}{{point.x}},{{point.y}} {% endfor %}" fill="none" stroke="#713695" stroke-width="2"/>
+{% for point in row.trend %}
+<a href="/?page=Daily&amp;month={{point.day|date:'Y-m'}}&amp;day={{point.day|date:'Y-m-d'}}" aria-label="{{point.day|date:'M j'}} · {{point.total}}">
+<title>{{point.day|date:"D, M j"}} · {{point.total}}</title>
+<rect x="{{point.x|add:'-12'}}" width="24" height="64" fill="transparent"/>
+<circle cx="{{point.x}}" cy="{{point.y}}" r="3" fill="{% if forloop.last %}#c2266f{% else %}white{% endif %}" stroke="{% if forloop.last %}#c2266f{% else %}#713695{% endif %}" stroke-width="1.8"/>
+<text x="{{point.x}}" y="59" text-anchor="middle" font-size="12" fill="#59657b">{{point.day|date:"j"}}</text>
+</a>
+{% endfor %}
+</svg></div>
 <div class="logged">
 <strong>{{row.total}}{% if row.goal %} / {{row.goal}}h{% endif %}</strong>
 {% if row.goal %}
@@ -17,7 +31,7 @@
 </div>
 </div>
 {% empty %}<p>No active employee accounts.</p>{% endfor %}
-<small class="live-note">Saved hours today · Includes non-billable time · Excludes running timers</small><small class="live-info">Updated {{activity.now|timezone:"Asia/Manila"|date:"g:i:s A"}} Manila · Refreshes every 30 seconds</small>
+<small class="live-note">Saved hours today · Includes non-billable time · Excludes running timers</small>{% endif %}<small class="live-info">Updated {{activity.now|timezone:"Asia/Manila"|date:"g:i:s A"}} Manila · Refreshes every 30 seconds</small>
 {% if page == "Dashboard" %}
 <details id="dailyDone" style="margin-top:18px">
 <summary><strong>{% if activity.finished.total %}{{activity.finished.total}} task{{activity.finished.total|pluralize}} completed today{% else %}No tasks checked off today{% endif %}</strong>

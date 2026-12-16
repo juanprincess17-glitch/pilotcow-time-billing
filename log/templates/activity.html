@@ -16,7 +16,7 @@
 @media(max-width:650px){.done-line{grid-template-columns:14px 1fr auto;gap:4px 8px;padding:10px 4px}.done-line div{grid-column:2/-1}.done-line span{grid-column:2;font-size:13px}}
 
 .crew-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.live-head{flex-wrap:wrap;margin-bottom:14px}.live-head h2{margin:0}
-.crew{display:grid;grid-template-columns:1.35fr .8fr 1.4fr minmax(120px,1fr);gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid #eee9f3;font-size:14px;overflow-wrap:anywhere}
+.crew{display:grid;grid-template-columns:1.35fr .8fr 1fr minmax(152px,1.2fr) minmax(120px,1fr);gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid #eee9f3;font-size:14px;overflow-wrap:anywhere}
 .crew-title,.seen,.live-info{color:#59657b;font-size:13px}
 .crew>:last-child{text-align:right}.logged{font-variant-numeric:tabular-nums}.logged small{display:block;font-size:12px}
 .goal-track{height:6px;background:#eee9f3;border-radius:8px;overflow:hidden;margin:6px 0 3px auto;max-width:148px}.goal-track div{height:100%;border-radius:8px}
@@ -25,11 +25,20 @@
 .crew .presence{font-weight:600;font-size:12px}
 .current strong{font-variant-numeric:tabular-nums;color:#702582}
 .live-note{margin-top:14px}
-@media(max-width:780px){
+.crew svg.weekline{display:block;width:100%;height:auto;max-width:208px;stroke:none;margin:auto}.weekline a:hover circle,.weekline a:focus circle{fill:#c2266f;r:5px}
+@media(max-width:1050px){.crew .weekly{grid-column:1/-1}.weekly:before{content:"Last 7 days · Saved hours";font-size:12px;color:#59657b}.weekly{display:flex;align-items:center}.crew svg.weekline{margin-right:0;width:60%}
 .crew{grid-template-columns:1fr auto;gap:6px}.crew-title{display:none}.logged{grid-area:1/2}.logged small{display:block;font-weight:400}
 .seen,.current{grid-column:1/-1}.seen:before{content:"Last active · "}.current{font-size:13px}
 }
+.month-member{display:grid;grid-template-columns:155px minmax(0,1fr) 95px;align-items:center;gap:12px;border-top:1px solid #eee9f3;padding:14px 0}
+.month-member a:hover circle{fill:#c2266f}
+@media(max-width:990px){.month-member{grid-template-columns:1fr auto}.month-member>div:nth-child(2){grid-area:2/1/3/3}}
 </style>
+<div id="employeeStats">
+<div class="flex" style="margin-bottom:18px;flex-wrap:wrap">
+<div class="segment"><a class="{% if not activity.period %}current{% endif %}" href="?page={{page}}&month={{month}}#employeeStats">Last 7 days</a><a class="{% if activity.period %}current{% endif %}" href="?page={{page}}&span=month&month={{month}}#employeeStats">Month</a></div>
+{% if activity.period %}<form action="#employeeStats" style="display:flex;gap:6px"><input type="hidden" name="page" value="{{page}}"><input type="hidden" name="span" value="month"><input aria-label="Report month" required type="month" name="month" value="{{activity.period|date:'Y-m'}}"><button>View</button></form>{% endif %}
+</div>
 <div id="teamActivity">{% include "activity_rows.html" %}</div>
 {% if page == "Activity" %}<p>Online means activity in PilotCow within 10 minutes. Away starts at 10 minutes and Offline at 30. A running timer can continue while someone works in another app. Logged totals include saved entries only.</p>{% endif %}
 <script>
@@ -63,7 +72,7 @@
   if(document.hidden||busy)return;
   busy=true;
   try{
-   const response=await fetch('/?page={{page}}&activity_only=1',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+   const response=await fetch('/?page={{page}}&activity_only=1{% if activity.period %}&span=month&month={{activity.period|date:"Y-m"}}{% endif %}',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error();
    const html=await response.text();
    const focused=panel.querySelector('#dailyDone :focus')?.localName;
@@ -79,5 +88,5 @@
  tick();setInterval(tick,1000);setInterval(refresh,30000);
  document.addEventListener('visibilitychange',refresh);
 })();
-</script>
+</script></div>
 </section>

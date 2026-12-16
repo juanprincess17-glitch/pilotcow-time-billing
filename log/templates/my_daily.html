@@ -1,9 +1,8 @@
 {% with d=daily_summary %}
-<div class="flex" data-daily-total style="flex-wrap:wrap">
-<div><small>Logged today · {{d.day|date:"D, M j"}} · Manila</small>
+<div class="flex" data-daily-total title="Includes billable and non-billable time. Running timers count once saved." style="flex-wrap:wrap">
+<div style="width:100%" class="flex"><small>Logged today · {{d.day|date:"D, M j"}} · Manila</small><a href="?page=Time&amp;month={{d.day|date:'Y-m'}}&amp;day={{d.day|date:'Y-m-d'}}">My time →</a></div><div>
 <strong style="font-size:22px;color:#4c246d">{{d.logged}}</strong>{% if d.goal %} <span>of {{d.goal}}h</span>{% endif %}</div>
 {% if d.goal %}{% if d.left %}<b style="color:#602c80">{{d.left}} left</b>{% else %}<span class="pill green">Goal met</span>{% endif %}{% endif %}
 </div>
 {% if d.goal %}<div style="margin:10px 0;background:#eee8f4;border-radius:8px;overflow:hidden"><div style="height:7px;width:{{d.percent}}%;background:{% if d.left %}#753e96{% else %}#08785e{% endif %}"></div></div>{% endif %}
-<div class="flex" style="flex-wrap:wrap"><small>Includes billable and non-billable time. Running timers count once saved.</small><a href="?page=Time&amp;month={{d.day|date:'Y-m'}}&amp;day={{d.day|date:'Y-m-d'}}">My time →</a></div>
 {% endwith %}

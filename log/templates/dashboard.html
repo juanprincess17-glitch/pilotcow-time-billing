@@ -3,22 +3,25 @@
 {% if profile.photo %}<img class="avatar large" src="data:image/jpeg;base64,{{profile.photo}}" alt="">{% else %}<b class="avatar large">{{u.first_name.0}}{{u.last_name.0}}</b>{% endif %}
 <div>
 <style>
+.welcome{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(260px,38%);gap:18px;padding:20px 22px}.welcome h2{font-size:20px}.welcome p{font-size:13px}.welcome #myDaily{border-left:1px solid #e5daef;padding-left:20px}.welcome #myDaily small{margin:0;font-size:12px}.welcome #myDaily a{font-size:12px}.welcome #myDaily .flex{gap:6px;flex-wrap:wrap}@media(max-width:1150px){.welcome{grid-template-columns:auto 1fr;gap:12px}.welcome #myDaily{grid-row:2;grid-column:1/-1;border:0;padding:0}}@media(max-width:560px){.welcome{padding:15px;grid-template-columns:44px 1fr}}
 #myPresence{vertical-align:middle;margin-left:6px;font-size:12px;letter-spacing:normal}
 #myPresence[data-state="Online"]{background:#dcf8ed;color:#00664d}
 #myPresence[data-state="Away"]{background:#fff1d8;color:#824800}
 </style>
 <h2>Hi, {{u.get_full_name|default:u.username}}! <span aria-hidden="true">👋</span> <span id="myPresence" role="status" class="pill" title="Your recent activity in PilotCow">Checking…</span></h2>
 <p>{% if running %}Your timer is ticking for {{running.client}}. Happy creating!
-{% elif sheet.status == "Approved" %}That’s a wrap! Your {{first|date:"F"}} worksheet is approved.
-{% elif sheet.status == "Submitted" %}Your {{first|date:"F"}} worksheet is in for review. Nice work!
 {% elif sheet.status == "Returned" %}Your {{first|date:"F"}} worksheet needs a quick touch-up.
 {% elif entries %}You’ve logged <strong>{{stats.0.1}}</strong> in {{first|date:"F"}}. Keep the creativity flowing!
 {% else %}Ready to create? Start your first timer for {{first|date:"F"}}.{% endif %}</p>
+{% if salary_notice.status == "Submitted" %}
+<small style="color:#4c246d">✓ You’ve submitted your {{salary_notice.period}} worksheet. It’s under review.</small>
+{% elif salary_notice.status == "Approved" %}
+<small style="color:#00664d">✓ {% if salary_notice == sheet and not salary_notice.expected_salary %}Your {{first|date:"F"}} worksheet is approved.{% else %}{{salary_notice.period}} worksheet approved.{% endif %}{% if salary_notice.paid_at %} Salary marked paid on {{salary_notice.paid_at|date:"M j, Y"}}.{% elif salary_notice.expected_salary %} Expected salary arrival · <b>{{salary_notice.expected_salary|date:"M j, Y"}}</b>{% endif %}</small>
+{% endif %}
 {% if profile.title or profile.bio %}<small>{{profile.title}}{% if profile.title and profile.bio %} · {% endif %}{{profile.bio}}</small>{% endif %}
 </div>
-<a class="outline" href="?page=Profile&edit_profile">Edit profile</a>
+<div id="myDaily" aria-label="Daily time">{% include "my_daily.html" %}</div>
 </section>
-<section id="myDaily" aria-label="Daily time">{% include "my_daily.html" %}</section>
 <script>
 (()=>{
  const card=document.getElementById('myDaily');
@@ -36,6 +39,7 @@
 })();
 </script>
 {% include "priorities.html" %}
+{% if sheet.status != 'Approved' %}{% include "log_form.html" %}{% else %}<p>{{first|date:"F Y"}} is approved and locked.</p>{% endif %}
 {% endif %}
 <div class="stats">{% for label,t in stats %}<div><i><svg viewBox="0 0 24 24"><use href="{% cycle '#Time' '#bill' '#Review' %}"/></svg></i><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
 {% if u.is_staff %}{% include "activity.html" %}{% endif %}

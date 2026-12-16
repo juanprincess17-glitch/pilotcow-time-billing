@@ -2,7 +2,7 @@
 <div class="clock"><span></span><time id="elapsed" role="timer">00:00:00</time></div>
 <div class="tracking"><strong>{{running.client}} · {{running.task}}</strong>
 <small>{{running.work_date|date:"M j, Y"}} · {% if running.billable %}Billable{% else %}Non-billable{% endif %}</small></div>
-<form method="post" action="/?page=Time">{% csrf_token %}
+<form method="post" action="/?page={% if page == 'Dashboard' and not u.is_staff %}Dashboard{% else %}Time{% endif %}">{% csrf_token %}
 <input type="hidden" name="running_id" value="{{running.pk}}">
 <label id="correction" {% if elapsed < 86430 %}hidden{% endif %}>Over 24 hours · actual minutes<input type="number" name="corrected_minutes" min="1" max="1440"></label>
 <button class="outline" name="action" value="cancel_timer" formnovalidate onclick="return confirm('Discard this timer without logging time?')">Discard</button>

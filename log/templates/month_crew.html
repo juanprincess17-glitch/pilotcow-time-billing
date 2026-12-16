@@ -1,0 +1,9 @@
+<h2>Daily hours · {{activity.period|date:"F Y"}}</h2>
+{% for row in activity.rows %}
+<div class="month-member">
+<div><strong>{{row.person.get_full_name|default:row.person.username}}</strong><small>{{row.count}} day{{row.count|pluralize}} logged</small></div>
+{% include "hours_graph.html" %}
+<b style="text-align:right">{{row.total}}</b>
+</div>
+{% empty %}No active employee accounts.{% endfor %}
+<small class="live-note">Saved hours including non-billable time · Select a point to open the daily log.</small>

@@ -14,8 +14,8 @@
 <title>{{r.month|date:"F Y"}} · {{r.total}} total · {{r.billable}} billable · {{r.other}} non-billable</title>
 <g stroke="none" text-anchor="middle" transform="translate({{r.x}} 0)">
 <circle cy="{{r.y}}" r="6" fill="white" stroke="#69318e" stroke-width="3"/>
-<text y="{{r.y}}" dy="-16" fill="#4c246d" font-weight="700">{{r.label}}</text>
-<text y="263" fill="#53617c">{{r.month|date:"M Y"}}</text>
+<text y="{{r.y}}" dy="-16" fill="#4c246d" font-weight="700">{% if compact %}{{r.short_hours|floatformat:"-1"}}h{% else %}{{r.label}}{% endif %}</text>
+<text y="263" fill="#53617c">{% if compact %}{{r.month|date:"M"}}{% else %}{{r.month|date:"M Y"}}{% endif %}</text>
 </g></a>
 {% endfor %}
 </svg></div>

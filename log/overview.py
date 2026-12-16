@@ -108,7 +108,7 @@ def monthly_time(first, clients):
         total = row.get("total_minutes", 0)
         billable = row.get("billable") or 0
         rows.append(dict(month=month, total=duration(total), billable=duration(billable),
-                         other=duration(total - billable), x=700 - i * 128,
+                         other=duration(total - billable), short_hours=round(total / 60, 1), x=700 - i * 128,
                          y=230 - round(175 * total / peak),
                          label=duration(total).replace(" 00m", "")))
     return rows

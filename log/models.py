@@ -60,6 +60,7 @@ class Client(m.Model):
 
 
 class Sheet(m.Model):
+    expected_salary = m.DateField(null=True, blank=True)
     paid_at = m.DateTimeField(null=True)
     paid_summary = m.JSONField(default=dict)
 

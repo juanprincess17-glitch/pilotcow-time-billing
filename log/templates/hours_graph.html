@@ -1,0 +1,12 @@
+<div style="overflow:auto">
+<svg viewBox="0 0 600 85" style="width:100%;height:auto;min-width:450px;display:block;stroke:none" aria-label="Daily hours for {{row.person.username}}">
+<path d="M12 8H588 M12 35H588 M12 62H588" stroke="#ede6f5"/>
+<polyline points="{% for p in row.trend %}{% if p.visible %}{{p.x}},{{p.y}} {% endif %}{% endfor %}" fill="none" stroke="#713695" stroke-width="2"/>
+{% for p in row.trend %}
+{% if p.visible %}<a href="?page={% if personal %}Time{% else %}Daily{% endif %}&amp;month={{p.day|date:'Y-m'}}&amp;day={{p.day|date:'Y-m-d'}}">
+<title>{{p.day|date:"D, M j"}} · {{p.total}}</title>
+<rect x="{{p.x|add:'-9'}}" width="18" height="70" fill="transparent"/>
+<circle cx="{{p.x}}" cy="{{p.y}}" r="3" stroke="#713695" stroke-width="1.6" fill="white"/></a>{% endif %}
+{% if p.tick %}<text x="{{p.x}}" y="81" font-size="14" text-anchor="middle" fill="#59657b">{{p.day|date:"j"}}</text>{% endif %}
+{% endfor %}
+</svg></div>
