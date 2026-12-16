@@ -25,6 +25,12 @@ def duration(n):
 
 
 class Client(m.Model):
+    monthly_flat_fee = m.DecimalField(max_digits=11, decimal_places=4, null=True, blank=True)
+
+    @property
+    def retainer(self):
+        return money(self.monthly_flat_fee or 0, self.currency)
+
     hour_limit = m.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
     limit_billable = m.BooleanField(default=True)
     whatsapp = m.CharField(max_length=20, blank=True)
@@ -237,6 +243,7 @@ class Priority(m.Model):
 
 
 class PriorityDone(m.Model):
+    marked_by = m.ForeignKey(User, null=True, blank=True, on_delete=m.SET_NULL, related_name="marked_completions")
     completed_at = m.DateTimeField(auto_now_add=True, null=True)
     employee = m.ForeignKey(User, on_delete=m.CASCADE)
     priority = m.ForeignKey(Priority, on_delete=m.CASCADE)

@@ -5,8 +5,8 @@
 <a aria-label="Previous day" href="?page=Daily&day={{previous_day|date:'Y-m-d'}}">‹</a>
 <label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{day|date:"D, M j, Y"}}<input aria-label="Select day" type="date" value="{{day|date:'Y-m-d'}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page=Daily&day='+this.value"></label>
 <a aria-label="Next day" href="?page=Daily&day={{next_day|date:'Y-m-d'}}">›</a></div>
-{% elif page != "Activity" and page != "ClientInfo" and page != "Priorities" and page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
-{% if page == "Activity" %}{% include "activity.html" %}{% elif page == "Priorities" %}{% include "priorities.html" %}{% elif page == "Daily" %}{% include 'daily.html' %}{% elif page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
+{% elif page != "History" and page != "Activity" and page != "ClientInfo" and page != "Priorities" and page != "Profile" and page != "Employees" %}<div class="month"><a aria-label="Previous month" href="?page={{page}}&month={{prev|date:'Y-m'}}&client={{cid}}">‹</a><label><svg viewBox="0 0 24 24"><use href="#cal"/></svg>{{first|date:"F Y"}}<input aria-label="Select month" type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&client={{cid}}&month='+this.value"></label><a aria-label="Next month" href="?page={{page}}&month={{nxt|date:'Y-m'}}&client={{cid}}">›</a></div>{% endif %}</div>
+{% if page == "History" %}{% include "history.html" %}{% elif page == "Activity" %}{% include "activity.html" %}{% elif page == "Priorities" %}{% include "priorities.html" %}{% elif page == "Daily" %}{% include 'daily.html' %}{% elif page == 'Profile' %}{% include 'profile.html' %}{% elif page == 'Dashboard' %}{% include 'dashboard.html' %}
 {% elif page == 'Employees' %}{% include 'employees.html' %}
 {% elif page == 'Time' or page == 'Worksheets' %}
 {% if page == 'Time' and not u.is_staff %}{% include 'priorities.html' %}{% endif %}
@@ -142,6 +142,7 @@ document.querySelector('[name=date]').onchange = function(){
 {% if report %}{% include 'overview.html' %}{% else %}
 {% if u.is_staff and client %}<p><a href="?page=ClientInfo&client={{client.pk}}&month={{month}}">Edit client info →</a></p>{% endif %}
 <div class="stats">{% for label,t in stats %}<div><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>
+{% if monthly_time %}{% include "monthly_time.html" %}{% endif %}
 {% if limit %}<section><h2>Monthly hour limit</h2>{% include 'limit.html' %}</section>{% endif %}
 {% if u.is_staff and client and client.method != 'Internal' and 'new' not in q %}{% include 'client_invoice.html' %}{% include 'archive.html' %}{% endif %}
 <section><h2>{{client}} · {% if not u.is_staff %}My {% endif %}Time by task</h2>{% for person,task,t in breakdown %}<p class="flex">{{person}} · {{task}} <b>{{t}}</b></p>{% empty %}No time logged this month.{% endfor %}</section>

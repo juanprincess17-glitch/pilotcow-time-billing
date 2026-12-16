@@ -14,7 +14,7 @@
 <div class="flex" style="flex-wrap:wrap"><strong>{{item.employee.get_full_name|default:item.employee.username}} · {{item.priority.client|default:"General"}}</strong>
 <span class="pill green">Completed</span></div>
 <div style="margin:6px 0">{% if item.priority.link %}<a href="{{item.priority.link}}" target="_blank" rel="noopener noreferrer">{{item.label}} <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 10L10 2M3 2H10V9"/></svg></a>{% else %}{{item.label}}{% endif %}</div>
-<small>Completed {{item.completed_at|timezone:"Asia/Manila"|date:"M j, Y · g:i A"|default:"(time unavailable)"}} · Assigned {{item.priority.day|date:"M j, Y"}}</small>
+<small>Completed {{item.completed_at|timezone:"Asia/Manila"|date:"M j, Y · g:i A"|default:"(time unavailable)"}}{% if item.marked_by %} · Marked by {{item.marked_by.get_full_name|default:item.marked_by.username}}{% endif %} · Assigned {{item.priority.day|date:"M j, Y"}}</small>
 </div>
 {% empty %}<p>No matching completions. Try Show all to check every date.</p>{% endfor %}
 {% if history.has_other_pages %}<div class="actions">

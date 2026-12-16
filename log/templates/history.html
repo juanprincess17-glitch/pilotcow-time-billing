@@ -1,0 +1,36 @@
+{% load tz %}
+<style>
+.history-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:12px}
+.history-line{display:grid;grid-template-columns:120px minmax(0,2fr) minmax(0,1fr) 110px;gap:15px;padding:16px 0;align-items:center;border-top:1px solid #ede9f4;overflow-wrap:anywhere}
+.history-line a{display:inline}
+@media(max-width:820px){.history-line{grid-template-columns:1fr auto;gap:8px}.history-line .subject{grid-row:2;grid-column:1/-1}.history-line > :last-child{grid-column:2;grid-row:1}}
+</style>
+<section>
+<h2>Tasks and time logs</h2>
+<form method="get">
+<input type="hidden" name="page" value="History">
+<div class="actions" style="margin:14px 0;flex-wrap:wrap">{{history.form.search}}<button>Search</button><a href="?page=History">Clear</a></div>
+<style>#id_search{flex:1 1 225px;min-width:0;margin:0}</style>
+<div class="history-grid">{% for field in history.form %}{% if field.name != "search" %}<label>{{field.label}}{{field}}</label>{% endif %}{% endfor %}</div>
+{{history.form.errors}}
+<small style="margin-top:14px">Dates use Manila time. Completed tasks use the completion date, open tasks use the assignment date, and logs use the work date. Team tasks appear once per employee.</small>
+</form>
+</section>
+{% if history.results.paginator %}
+<section>
+<div class="flex" style="margin-bottom:16px;flex-wrap:wrap"><h2 style="margin:0">{{history.tasks}} task{{history.tasks|pluralize}} · {{history.logs}} time log{{history.logs|pluralize}}</h2><b>{{history.hours}} logged</b></div>
+{% for row in history.results %}
+<div class="history-line">
+<div>{{row.day|date:"M j, Y"|default:"Date unavailable"}}{% if row.stamp %}<small>{{row.stamp|timezone:"Asia/Manila"|date:"g:i A"}}</small>{% endif %}</div>
+<div class="subject">{% if row.link %}<a href="{{row.link}}" target="_blank" rel="noopener noreferrer">{{row.title}} ↗</a>{% else %}<strong>{{row.title}}</strong>{% endif %}<small>{{row.detail}}</small></div>
+<div>{{row.name}}<small>{{row.client|default:"General"}}</small></div>
+<div><span class="pill {% if row.status == 'Completed' or row.status == 'Billable' %}green{% elif row.status == 'Pending' %}Draft{% endif %}">{{row.status}}</span></div>
+</div>
+{% empty %}<p>No matches. Try fewer words or clear the filters.</p>{% endfor %}
+{% if history.results.has_other_pages %}<div class="actions">
+{% if history.results.has_previous %}<a href="?{{history.params}}&amp;index={{history.results.previous_page_number}}">Previous</a>{% endif %}
+Page {{history.results.number}} of {{history.results.paginator.num_pages}}
+{% if history.results.has_next %}<a href="?{{history.params}}&amp;index={{history.results.next_page_number}}">Next</a>{% endif %}
+</div>{% endif %}
+</section>
+{% endif %}

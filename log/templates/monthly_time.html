@@ -1,0 +1,37 @@
+<section id="monthly-time">
+<h2>Monthly time · {{ client.name|default:"All clients" }}</h2>
+<small>Six months through {{ first|date:"F Y" }} · Includes all worksheet statuses</small>
+<div style="overflow-x:auto">
+<svg stroke="none" viewBox="0 0 760 285" style="display:block;width:100%;min-width:530px;height:auto;max-height:none;max-width:none" role="group" aria-label="Total hours logged each month">
+<defs><linearGradient id="hoursFill" x2="0" y2="1">
+<stop stop-color="#c398ff" stop-opacity=".38"/><stop offset="1" stop-color="#c398ff" stop-opacity=".04"/>
+</linearGradient></defs>
+<path stroke="#ebe6f1" d="M32 55H728 M32 99H728 M32 143H728 M32 187H728 M32 230H728"/>
+<polygon stroke="none" fill="url(#hoursFill)" points="60,230 {% for r in monthly_time reversed %}{{r.x}},{{r.y}} {% endfor %}700,230"/>
+<polyline fill="none" stroke="#69318e" stroke-width="3" stroke-linejoin="round" points="{% for r in monthly_time reversed %}{{r.x}},{{r.y}} {% endfor %}"/>
+{% for r in monthly_time reversed %}
+<a href="?page=Clients&amp;month={{ r.month|date:'Y-m' }}{% if client %}&amp;client={{client.pk}}{% endif %}">
+<title>{{r.month|date:"F Y"}} · {{r.total}} total · {{r.billable}} billable · {{r.other}} non-billable</title>
+<g stroke="none" text-anchor="middle" transform="translate({{r.x}} 0)">
+<circle cy="{{r.y}}" r="6" fill="white" stroke="#69318e" stroke-width="3"/>
+<text y="{{r.y}}" dy="-16" fill="#4c246d" font-weight="700">{{r.label}}</text>
+<text y="263" fill="#53617c">{{r.month|date:"M Y"}}</text>
+</g></a>
+{% endfor %}
+</svg></div>
+<details><summary>Billable and non-billable hours</summary>
+<div style="overflow-x:auto">
+<table style="min-width:405px">
+<thead><tr><th>Month</th><th>Total time</th><th>Billable</th><th>Non-billable</th></tr></thead>
+<tbody>
+{% for row in monthly_time %}
+<tr>
+<td><a href="?page=Clients&month={{ row.month|date:'Y-m' }}{% if client %}&client={{ client.pk }}{% endif %}">{{ row.month|date:"M Y" }}</a></td>
+<td style="width:32%"><b>{{ row.total }}</b>
+</td>
+<td>{{ row.billable }}</td><td>{{ row.other }}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+</div>
+</details></section>

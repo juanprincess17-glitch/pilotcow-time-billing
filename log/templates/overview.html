@@ -12,6 +12,7 @@
 <section class="flush"><div class="flex pad"><h2>Client breakdown</h2><small>Amounts in USD</small></div>
 <div class="client-table"><div><b>Client</b><b>Total time</b><b>Billable</b><b>Invoiced time</b><b>Drafts</b><b>Invoiced</b><b>Paid</b></div>
 {% for c,row in report.rows %}<a href="?page=Clients&month={{month}}&client={{c.pk}}"><strong>{{c.name}}</strong><span data-title="Total time">{{row.minutes}}</span><span data-title="Billable">{{row.billable}}</span><span data-title="Invoiced time">{{row.billed}}</span><span data-title="Drafts">{{row.draft}}</span><span data-title="Invoiced">{{row.invoiced}}</span><span data-title="Paid">{{row.paid}}</span></a>{% endfor %}</div></section>
+{% include "monthly_time.html" %}
 <section id="rates"><h2>Exchange rates · {{first|date:"F Y"}}</h2><p>Set how much of each currency equals USD 1. This only affects the overview.</p>
 {% for code,value,saved in rate_table %}<p class="flex"><b>{{code}} {{value|floatformat:"-8"|default:"—"}}</b>{% if saved %}Custom rate{% elif value %}Sample rate{% else %}Missing rate{% endif %}</p>{% endfor %}
 <form method="post">{% csrf_token %}<div class="grid">{{rate_form.as_div}}</div><button name="action" value="exchange">Save rate</button></form></section>

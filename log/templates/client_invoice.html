@@ -3,7 +3,7 @@
 {% if client.method == "Hourly" %}
 {% if has_retainer %}<p>A retainer draft or invoice covers this month. Hourly billing is blocked to prevent duplicate charges.</p>{% elif ready %}<p>{{ready_time}} ready to invoice · {{client.currency}} {{estimate}} before tax{% if client.increment %} with {{client.increment}}-minute rounding{% endif %}</p>
 {% else %}<p>No approved billable hours left to invoice this month.</p>{% endif %}
-{% else %}<p>Flat fee · Enter the retainer manually. Tracked time is excluded.</p>{% endif %}</div>
+{% else %}<p>{% if client.retainer %}Monthly flat fee · {{client.currency}} {{client.retainer}} before tax.{% else %}Flat fee · Enter the retainer manually.{% endif %} Tracked time is excluded.</p>{% endif %}</div>
 {% if create_available %}<form method="post">{% csrf_token %}<input type="hidden" name="client" value="{{client.pk}}"><button name="action" value="create">Create invoice draft</button></form>{% endif %}</div>
 {% for item in client_invoices %}
 <a class="person" href="?page=Invoices&month={{month}}&invoice={{item.pk}}"><span>{{item.number|default:"Draft"}}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %} · {{item.currency}} {{item.total}}</span><span>{% if item.number %}View invoice{% else %}Continue draft{% endif %} →</span></a>

@@ -1,5 +1,20 @@
 <section>
 <style>
+#dailyDone summary{justify-content:space-between;background:#f6f3fc;padding:13px 15px;border-radius:11px;color:#4c246d;list-style:none}
+#dailyDone summary::-webkit-details-marker{display:none}
+#dailyDone[open] summary{background:#efe7fd}
+#dailyDone[open] svg{transform:rotate(180deg)}
+@media(prefers-reduced-motion:no-preference){
+ #dailyDone svg{transition:transform .18s}
+ #dailyDone[open] .done-list{animation:revealDone .18s ease-out}
+ @keyframes revealDone{from{opacity:0;transform:translateY(-6px)}}
+}
+
+.done-line{display:grid;grid-template-columns:16px minmax(0,2fr) minmax(0,1fr) 76px;align-items:center;gap:10px;padding:10px 12px;font-size:14px;overflow-wrap:anywhere}
+.done-line+.done-line{border-top:1px solid #eee9f3}
+.done-line time{text-align:right;color:#59657b;font-size:13px}
+@media(max-width:650px){.done-line{grid-template-columns:14px 1fr auto;gap:4px 8px;padding:10px 4px}.done-line div{grid-column:2/-1}.done-line span{grid-column:2;font-size:13px}}
+
 .crew-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.live-head{flex-wrap:wrap;margin-bottom:14px}.live-head h2{margin:0}
 .crew{display:grid;grid-template-columns:1.35fr .8fr 1.4fr minmax(120px,1fr);gap:12px;align-items:center;padding:13px 0;border-bottom:1px solid #eee9f3;font-size:14px;overflow-wrap:anywhere}
 .crew-title,.seen,.live-info{color:#59657b;font-size:13px}
@@ -27,13 +42,36 @@
    el.textContent=[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
   });
  }
+ function bindCompletions(){
+  const list=panel.querySelector('#dailyDone');
+  if(!list)return;
+  list.addEventListener('pointerenter',event=>{
+   if(event.pointerType==='mouse' && matchMedia('(any-hover:hover)').matches)list.open=true;
+  });
+  list.addEventListener('pointerleave',event=>{
+   if(event.pointerType==='mouse' && !list.querySelector('a:focus-visible'))list.open=false;
+  });
+  list.addEventListener('keydown',event=>{
+   if(event.key==='Escape'){
+    list.open=false;
+    list.querySelector('summary').focus({preventScroll:true});
+   }
+  });
+ }
+ bindCompletions();
  async function refresh(){
   if(document.hidden||busy)return;
   busy=true;
   try{
    const response=await fetch('/?page={{page}}&activity_only=1',{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error();
-   panel.innerHTML=await response.text();
+   const html=await response.text();
+   const focused=panel.querySelector('#dailyDone :focus')?.localName;
+   const wasOpen=panel.querySelector('#dailyDone')?.open;
+   panel.innerHTML=html;
+   if(wasOpen && panel.querySelector('#dailyDone'))panel.querySelector('#dailyDone').open=true;
+   if(focused)panel.querySelector('#dailyDone '+focused)?.focus({preventScroll:true});
+   bindCompletions();
    start=Date.now();tick();
   }catch{panel.querySelector('.live-info').textContent='Activity unavailable. Retrying in 30 seconds.'}
   finally{busy=false}

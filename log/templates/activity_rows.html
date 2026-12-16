@@ -18,3 +18,21 @@
 </div>
 {% empty %}<p>No active employee accounts.</p>{% endfor %}
 <small class="live-note">Saved hours today · Includes non-billable time · Excludes running timers</small><small class="live-info">Updated {{activity.now|timezone:"Asia/Manila"|date:"g:i:s A"}} Manila · Refreshes every 30 seconds</small>
+{% if page == "Dashboard" %}
+<details id="dailyDone" style="margin-top:18px">
+<summary><strong>{% if activity.finished.total %}{{activity.finished.total}} task{{activity.finished.total|pluralize}} completed today{% else %}No tasks checked off today{% endif %}</strong>
+<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg></summary>
+<div class="done-list">
+{% if activity.finished.total > 5 %}<small>Showing the latest five</small>{% endif %}
+{% for item in activity.finished.latest %}
+<div class="done-line">
+<b aria-hidden="true" style="color:#00775c">✓</b>
+<div><strong>{{item.label}}</strong>{% if item.priority.client %}<small>{{item.priority.client}}</small>{% endif %}</div>
+<span>{{item.employee.get_full_name|default:item.employee.username}}</span>
+<time>{{item.completed_at|timezone:"Asia/Manila"|date:"g:i A"}}</time>
+</div>
+{% endfor %}
+<div style="padding:10px 12px;text-align:right"><a href="/?page=Priorities&amp;tab=completed&amp;finished={{activity.now|timezone:'Asia/Manila'|date:'Y-m-d'}}">View all today →</a></div>
+</div>
+</details>
+{% endif %}

@@ -1,3 +1,5 @@
+from datetime import timedelta
+from django.db.models import Q, Sum
 from collections import defaultdict
 from decimal import Decimal
 from django import forms
@@ -85,3 +87,28 @@ def rate_table(month):
         (code, saved.get(code, SAMPLES.get(code)), code in saved)
         for code in sorted(codes - {"USD"})
     ]
+
+
+def monthly_time(first, clients):
+    months = []
+    for _ in range(6):
+        months.append(first)
+        first = (first - timedelta(days=1)).replace(day=1)
+    sums = Entry.objects.filter(
+        client__in=clients, sheet__month__in=[m.isoformat()[:7] for m in months]
+    ).values("sheet__month").annotate(
+        total_minutes=Sum("minutes"),
+        billable=Sum("minutes", filter=Q(billable=True)),
+    )
+    by_month = {row["sheet__month"]: row for row in sums}
+    peak = max((row["total_minutes"] for row in by_month.values()), default=0) or 1
+    rows = []
+    for i, month in enumerate(months):
+        row = by_month.get(month.isoformat()[:7], {})
+        total = row.get("total_minutes", 0)
+        billable = row.get("billable") or 0
+        rows.append(dict(month=month, total=duration(total), billable=duration(billable),
+                         other=duration(total - billable), x=700 - i * 128,
+                         y=230 - round(175 * total / peak),
+                         label=duration(total).replace(" 00m", "")))
+    return rows

@@ -12,7 +12,7 @@
 @media(max-width:760px){.employee-progress>summary{grid-template-columns:1fr;gap:8px}}
 </style>
 {% for group in groups %}
-<details class="employee-progress" id="progress-{{group.person.pk}}">
+<details class="employee-progress" id="progress-{{group.person.pk}}" {% if q.progress == group.person.pk|stringformat:"s" %}open{% endif %}>
 <summary>
 <strong>{{group.person.get_full_name|default:group.person.username}}</strong>
 <span style="height:6px;border-radius:6px;background:#eee8f4;overflow:hidden"><span style="display:block;height:100%;background:#07846b;width:{% widthratio group.done group.items|length 100 %}%"></span></span>
@@ -24,7 +24,22 @@
 <div style="flex:2 1 210px;overflow-wrap:anywhere">{% if item.done %}<s style="color:#626880">{{item.line}}</s>{% else %}{{item.line}}{% endif %}
 {% include 'deadline.html' with note=item.note completed_task=item.done %}
 {% if item.note.day < note_day %}<small>Assigned {{item.note.day|date:"M j"}}</small>{% endif %}</div>
-<div style="flex:0 1 145px">{% if item.done %}<span class="pill green">Completed</span>{% if item.stamp %}<small>{{item.stamp|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}{% elif item.note.day > local_day %}<span class="pill">Scheduled</span>{% else %}<span class="pill" style="color:#86520a;background:#fff1d8">Pending</span> <a style="margin-left:8px;font-weight:600" aria-label="Edit {{item.line}}" data-edit-task="task-{{item.note.pk}}" href="?page=Priorities&priorities={{note_day|date:'Y-m-d'}}&show={{item.note.recipient_id|default:'team'}}#task-{{item.note.pk}}">Edit</a>{% endif %}</div>
+<div style="flex:0 1 185px">{% if item.done %}<span class="pill green">Completed</span>{% if item.stamp %}<small>{{item.stamp|timezone:"Asia/Manila"|date:"M j · g:i A"}}</small>{% endif %}{% elif item.note.day > local_day %}<span class="pill">Scheduled</span>{% else %}<span class="pill" style="color:#86520a;background:#fff1d8">Pending</span> <a style="margin-left:8px;font-weight:600" aria-label="Edit {{item.line}}" data-edit-task="task-{{item.note.pk}}" href="?page=Priorities&priorities={{note_day|date:'Y-m-d'}}&show={{item.note.recipient_id|default:'team'}}#task-{{item.note.pk}}">Edit</a>
+<form method="post" style="margin-top:8px" onsubmit="return confirm('Mark this task complete for the selected employee?')">
+{% csrf_token %}<input type="hidden" name="recipient" value="{{item.employee.pk}}"><input type="hidden" name="priority_id" value="{{item.note.pk}}"><input type="hidden" name="task_key" value="{{item.key}}">
+<button class="outline" name="action" value="mark_done" style="padding:6px 10px">Mark done</button>
+</form>
+{% if item.note.recipient_id %}
+<details class="reassign" style="margin-top:8px"><summary>Reassign</summary>
+{% if item.choices %}
+<form method="post">{% csrf_token %}
+<input type="hidden" name="recipient" value="{{item.employee.pk}}"><input type="hidden" name="priority_id" value="{{item.note.pk}}"><input type="hidden" name="task_key" value="{{item.key}}">
+<select required name="destination" aria-label="Reassign {{item.line}} to"><option value="">Choose employee</option>
+{% for person in item.choices %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select>
+<button name="action" value="reassign" style="margin-top:6px">Move task</button>
+</form>{% else %}<small>No other eligible employee.</small>{% endif %}</details>
+{% endif %}
+{% endif %}</div>
 </div>
 {% endfor %}
 </details>

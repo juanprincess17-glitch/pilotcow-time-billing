@@ -33,6 +33,7 @@ setInterval(async () => {
   if(response.ok) {
    const html = await response.text();
    const panel = document.getElementById("progressPanel");
+   if(panel.querySelector('.employee-progress[open] .reassign[open], form:focus-within'))return;
    const expanded = Array.from(panel.querySelectorAll('details[open]'), el => el.id);
    const focused = panel.querySelector('summary:focus')?.parentElement.id;
    panel.innerHTML = html;
@@ -169,7 +170,7 @@ setInterval(async () => {
   box.replaceChildren(next.content);
   if(focused) document.getElementById(focused)?.querySelector('summary').focus({preventScroll:true});
  }
- const url = '/?page=Dashboard&notes_only=1';
+ const url = '/?page={{page}}&month={{month}}&notes_only=1';
  box.addEventListener('change', async event => {
   const input = event.target;
   if(input.type !== 'checkbox' || saving) return;

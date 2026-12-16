@@ -6,16 +6,38 @@
 <div class="grid"><label>Client name{{form.name}}</label><label>WhatsApp number with country code{{form.whatsapp}}</label></div>
 <label>Billing address{{form.address}}</label></section>
 <section><h2>Billing settings</h2>
-{% if client.method == "Flat fee" %}<p>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}
-<div class="grid"><label>Billing method{{form.method}}</label><label>Currency{{form.currency}}</label><label>Hourly rate{{form.rate}}</label><label>Round up per entry (minutes, 0 = exact){{form.increment}}</label>
+{% if client.method == "Flat fee" %}<p id="hourly-warning" hidden>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}
+<div class="grid"><label>Billing method{{form.method}}</label><label>Currency{{form.currency}}</label><label data-hourly>Hourly rate{{form.rate}}</label><label data-hourly>Round up per entry (minutes, 0 = exact){{form.increment}}</label>
+<label id="flat-setting">Monthly flat fee (<span id="fee-code">{{form.currency.value}}</span>){{form.monthly_flat_fee}}
+<small>New drafts use this amount once per month, regardless of hours. Leave blank to enter it manually. Existing drafts keep their saved amounts.</small></label>
 <label>Monthly hour limit (optional){{form.hour_limit}}</label><label>{{form.limit_billable}} Count only billable time toward limit</label></div></section>
 <section class="assign"><h2>Assigned team</h2>{{form.members}}</section>
 </form>
+<script>
+(()=>{
+ const method=document.getElementById("id_method"), currency=document.getElementById("id_currency");
+ const flat=document.getElementById("flat-setting");
+ function showRates(){
+  const warning=document.getElementById("hourly-warning");
+  if(warning) warning.hidden=method.value!=="Hourly";
+  for(const label of document.querySelectorAll("[data-hourly]")){
+   label.style.display=method.value==="Hourly"?"":"none";
+   label.querySelector("input").disabled=method.value!=="Hourly";
+  }
+  flat.style.display=method.value==="Flat fee"?"":"none";
+  flat.querySelector("input").disabled=method.value!=="Flat fee";
+  document.getElementById("fee-code").textContent=currency.value;
+ }
+ method.addEventListener("change",showRates);
+ currency.addEventListener("change",showRates);
+ showRates();
+})();
+</script>
 {% else %}
 <section class="flush"><div class="flex pad"><h2>Client directory</h2><a class="outline" href="?page=ClientInfo&new&month={{month}}">＋ Add client</a></div>
 {% for c in clients %}
 <div class="pad" style="border-top:1px solid #eee8f4;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-<div class="client" style="flex:2 1 185px"><b class="logo c{{c.pk}}">{{c.initials}}</b><div style="overflow-wrap:anywhere"><strong>{{c}}</strong><small>{{c.method}}{% if c.method != 'Internal' %} · {{c.currency}}{% endif %}</small></div></div>
+<div class="client" style="flex:2 1 185px"><b class="logo c{{c.pk}}">{{c.initials}}</b><div style="overflow-wrap:anywhere"><strong>{{c}}</strong><small>{{c.method}}{% if c.method != 'Internal' %} · {{c.currency}}{% if c.method == "Flat fee" and c.retainer %} {{c.retainer}} / month{% endif %}{% endif %}</small></div></div>
 <div style="flex:2 1 180px;overflow-wrap:anywhere">{{c.address|default:"No billing address"}}{% if c.whatsapp %}<small>WhatsApp +{{c.whatsapp}}</small>{% endif %}</div>
 <div class="actions"><a href="?page=Clients&client={{c.pk}}&month={{month}}">Report</a><a class="outline" href="?page=ClientInfo&client={{c.pk}}&month={{month}}">Edit info</a></div>
 </div>{% empty %}<p class="pad">Add your first client to get started.</p>{% endfor %}</section>

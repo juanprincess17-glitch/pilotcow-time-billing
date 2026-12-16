@@ -84,6 +84,17 @@ class CompletionSearch(forms.Form):
         self.fields["customer"].queryset = Client.objects.filter(priority__prioritydone__isnull=False).distinct().order_by("name")
 
 
+def daily_completions(now):
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    records = PriorityDone.objects.filter(
+        completed_at__gte=start, completed_at__lt=start + timedelta(days=1)
+    ).order_by("-completed_at", "-pk")
+    latest = list(records.select_related("employee", "priority__client")[:5])
+    for item in latest:
+        item.label = dict(priority_lines(item.priority)).get(item.task_key, "Original task text unavailable")
+    return {"total": records.count() if len(latest) == 5 else len(latest), "latest": latest}
+
+
 def task_progress(day, today, recipients, assignments):
     from zoneinfo import ZoneInfo
     zone = ZoneInfo("Asia/Manila")
@@ -108,7 +119,11 @@ def task_progress(day, today, recipients, assignments):
                 stamp = completions.get((key, uid))
                 if note.day < day and done and (not stamp or stamp.date() != day):
                     continue
-                progress.append(dict(employee=people[uid], note=note, line=line, done=done, stamp=stamp))
+                choices = []
+                if note.recipient_id and not done:
+                    choices = [person for other, person in people.items() if other != uid
+                               and (not note.client_id or other in memberships[note.client_id])]
+                progress.append(dict(key=key, choices=choices, employee=people[uid], note=note, line=line, done=done, stamp=stamp))
     progress.sort(key=lambda item: not item["done"])
     grouped = defaultdict(list)
     for item in progress:
@@ -333,7 +348,16 @@ def change(r, month, clients):
         elif action == "client":
             c = get(Client, pk=int(p["id"])) if p.get("id") else None
             old = c.method if c else None
-            c = validate(f := ClientForm(p, instance=c))
+            fields = p.copy()
+            if p.get("method") != "Hourly":
+                fields["rate"] = str(c.rate if c else 0)
+                fields["increment"] = str(c.increment if c else 0)
+            if p.get("method") != "Flat fee":
+                fields["monthly_flat_fee"] = ""
+            c = validate(f := ClientForm(fields, instance=c))
+            if c.monthly_flat_fee is not None:
+                check(c.retainer > 0 and c.retainer == c.monthly_flat_fee,
+                      f"Enter a positive monthly flat fee in {c.currency} using its currency precision, or leave it blank.")
             check(
                 c.rate >= 0 and (c.method != "Hourly" or c.rate > 0),
                 "Set a positive hourly rate.",
@@ -379,7 +403,7 @@ def change(r, month, clients):
             return f"/?page=Clients&month={month}&client={c.pk}"
         elif action == "create":
             c = get(Client, pk=int(p["client"]))
-            entries = list(eligible(c, month))
+            entries = list(eligible(c, month)) if c.method == "Hourly" else []
             check(
                 c.method == "Flat fee" or (c.method == "Hourly" and entries),
                 "No approved, unreserved billable time.",
@@ -410,7 +434,7 @@ def change(r, month, clients):
                     "Retainer already exists this month.",
                 )
                 Line.objects.create(
-                    invoice=inv, description=f"{month} · Monthly retainer", rate=0
+                    invoice=inv, description=f"{month} · Monthly retainer", rate=c.retainer
                 )
             return f"/?page=Invoices&month={month}&invoice={inv.pk}"
         elif action in ("save", "discard", "finalize", "refresh_currency"):
@@ -489,7 +513,7 @@ def home(r):
     today = date.today()
     page = q.get("page", "Dashboard" if u.is_staff else "Time")
     nav = ["Dashboard", "Time", "Worksheets", "Clients"] + (
-        ["Activity", "Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
+        ["History", "Activity", "Daily", "Priorities", "Employees", "Review", "Invoices", "ClientInfo", "Billing"] if u.is_staff else []
     )
     manager = not u.is_staff and Profile.objects.filter(user=u, is_manager=True).exists()
     if manager:
@@ -499,7 +523,7 @@ def home(r):
         raise PermissionDenied
     if u.is_staff:
         admin_groups = [
-            ("", [("Dashboard", "Dashboard", "Dashboard")]),
+            ("", [("Dashboard", "Dashboard", "Dashboard"), ("History", "History", "cal")]),
             ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
                          ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
             ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
@@ -511,8 +535,15 @@ def home(r):
     if u.is_staff and page in ("Dashboard", "Activity"):
         from .activity import snapshot
         activity = snapshot()
+        if page == "Dashboard":
+            activity["finished"] = daily_completions(activity["now"])
         if q.get("activity_only"):
             return render(r, "activity_rows.html", {"activity": activity, "page": page})
+    if page == "History":
+        from .history import search_history
+        month = today.strftime("%Y-%m")
+        history = search_history(q, priority_lines)
+        return render(r, "home.html", locals())
     if page == "Daily":
         from zoneinfo import ZoneInfo
         today = datetime.now(ZoneInfo("Asia/Manila")).date()
@@ -601,7 +632,7 @@ def home(r):
                 results = []
                 if history_form.is_valid():
                     filters = history_form.cleaned_data
-                    records = PriorityDone.objects.select_related("employee", "priority__client")
+                    records = PriorityDone.objects.select_related("employee", "marked_by", "priority__client")
                     if filters["employee"]:
                         records = records.filter(employee=filters["employee"])
                     if filters["customer"]:
@@ -617,6 +648,41 @@ def home(r):
                 params.pop("index", None)
                 history_query = params.urlencode()
                 return render(r, "home.html", locals())
+            if r.method == "POST" and r.POST.get("action") in ("reassign", "mark_done"):
+                keys = ["priority_id","recipient"]
+                if r.POST["action"] == "reassign":
+                    keys.append("destination")
+                if any(not r.POST.get(k,"").isdecimal() or len(r.POST[k])>18 for k in keys):
+                    raise Http404
+                with transaction.atomic():
+                    eligible_tasks = assignments.filter(day__lte=local_day)
+                    if note_day != local_day:
+                        eligible_tasks = eligible_tasks.filter(day=note_day)
+                    note = get(eligible_tasks, pk=r.POST.get("priority_id"))
+                    source = get(recipients, pk=r.POST.get("recipient"))
+                    key = r.POST.get("task_key")
+                    if note.recipient_id and note.recipient_id != source.pk:
+                        raise Http404
+                    if key not in dict(priority_lines(note)):
+                        raise Http404
+                    if note.client_id:
+                        recipients = recipients.filter(client=note.client)
+                        if not recipients.filter(pk=source.pk).exists():
+                            raise PermissionDenied
+                    if r.POST["action"] == "mark_done":
+                        PriorityDone.objects.get_or_create(priority=note, employee=source, task_key=key,
+                                                           defaults={"marked_by":u})
+                        target = source
+                        messages.success(r, f"Marked complete for {source.get_full_name() or source.username}.")
+                    else:
+                        if not note.recipient_id or PriorityDone.objects.filter(priority=note).exists():
+                            raise PermissionDenied
+                        target = get(recipients.exclude(pk=source.pk), pk=r.POST.get("destination"))
+                        note.recipient = target
+                        note.position = 2147483647
+                        note.save(update_fields=["recipient","position"])
+                        messages.success(r, f"Reassigned to {target.get_full_name() or target.username}.")
+                return redirect(f"/?page=Priorities&month={month}&priorities={note_day}&progress={target.pk}#progress-{target.pk}")
             status_data = task_progress(note_day, local_day, recipients, assignments)
             if r.method == "GET" and "progress_only" in q:
                 return render(r, "progress.html", status_data)
@@ -750,7 +816,10 @@ def home(r):
                 note.tasks = []
                 for key, line in priority_lines(note):
                     if task == key:
-                        PriorityDone.objects.get_or_create(employee=u, priority=note, task_key=key)
+                        with transaction.atomic():
+                            if not Priority.objects.filter(pk=note.pk, recipient_id=note.recipient_id).exists():
+                                raise PermissionDenied
+                            PriorityDone.objects.get_or_create(employee=u, priority=note, task_key=key)
                         done.add(key)
                         matched = True
                     if key not in done:
@@ -762,13 +831,25 @@ def home(r):
                 reminder.author = User.objects.filter(is_staff=True, is_active=True).order_by("pk").first()
             team_reminder = TeamReminder.objects.select_related("author__profile").filter(pk=1).first()
             visible_reminders = [item for item in (team_reminder, reminder) if item]
+            milestone = None
+            if page == "Dashboard":
+                zone = ZoneInfo("Asia/Manila")
+                checks = PriorityDone.objects.filter(employee=u)
+                count = checks.filter(
+                    completed_at__gte=datetime.combine(first, datetime.min.time(), tzinfo=zone),
+                    completed_at__lt=datetime.combine(nxt, datetime.min.time(), tzinfo=zone),
+                ).count()
+                cleared = not pending and (matched or checks.filter(
+                    completed_at__gte=datetime.combine(local_day, datetime.min.time(), tzinfo=zone)
+                ).exists())
+                milestone = {"count": count, "cleared": cleared, "month": first}
             notes = pending
             tomorrow = local_day + timedelta(days=1)
             due_tomorrow = [note for note in pending if note.due_date == tomorrow]
             if r.POST.get("action") == "complete_priority" and not matched:
                 raise PermissionDenied
             if matched or ("notes_only" in q and r.method == "GET"):
-                return render(r, "notes.html", {"notes": notes, "local_day": local_day, "visible_reminders": visible_reminders, "due_tomorrow": due_tomorrow, "tomorrow": tomorrow})
+                return render(r, "notes.html", {"milestone": milestone, "notes": notes, "local_day": local_day, "visible_reminders": visible_reminders, "due_tomorrow": due_tomorrow, "tomorrow": tomorrow})
     clients = Client.objects.order_by("pk")
     if not u.is_staff:
         clients = clients.filter(members=u)
@@ -962,6 +1043,8 @@ def home(r):
         client = get(clients, pk=cid) if cid else None
         if client or "new" in q:
             form = ClientForm(instance=client)
+            if client and client.monthly_flat_fee is not None:
+                form.initial["monthly_flat_fee"] = client.retainer
             form.fields["members"].label_from_instance = lambda member: member.get_full_name() or member.username
         else:
             clients = clients.order_by("name").prefetch_related("members")
@@ -970,6 +1053,8 @@ def home(r):
             clients = clients.exclude(method="Internal")
         if u.is_staff and "new" in q:
             return redirect(f"/?page=ClientInfo&new&month={month}")
+        if page == "Clients" and u.is_staff:
+            monthly_time = overview.monthly_time(first, clients.filter(pk=cid) if cid else clients)
         if page == "Clients" and u.is_staff and not cid:
             all_time = q.get("scope") == "all"
             report = overview.report(clients, None if all_time else month)
@@ -1038,7 +1123,7 @@ def home(r):
                 if not Invoice.objects.filter(
                     month=month, client=c, method=c.method
                 ).exists():
-                    options.append((c, "Manual retainer"))
+                    options.append((c, f"{c.retainer} monthly flat fee" if c.retainer else "Manual retainer"))
             elif available:
                 options.append((c, total(available)))
             waiting = [
