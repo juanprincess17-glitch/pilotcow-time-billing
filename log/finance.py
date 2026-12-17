@@ -121,6 +121,7 @@ def payment(actor, p, month):
             sheet=sheet,
             detail=f'Payment {p["state"]} · PHP {summary["total"]}',
         )
+        return sheet
     else:
         inv = get(Invoice, pk=int(p["id"]), month=month, number__isnull=False)
         if bool(inv.paid_at) == paid:
@@ -128,6 +129,7 @@ def payment(actor, p, month):
         inv.paid_at = now
         inv.save(update_fields=["paid_at"])
         InvoiceEvent.objects.create(invoice=inv, actor=actor, state=inv.state)
+        return inv
 
 
 def usage(client, entries):

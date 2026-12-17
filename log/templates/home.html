@@ -37,7 +37,7 @@
 <section class="flush"><div class="flex pad"><h2>{% if page == 'Time' %}Time entries{% else %}{{first|date:'F'}} worksheet{% endif %}</h2><span class="pill {{sheet.status}}">{{sheet.status|default:"Draft"}}</span>
 {% if sheet %}<div class="actions">{% if page == 'Worksheets' %}{% include "actions.html" %}{% endif %}
 {% if sheet.status == 'Draft' or sheet.status == 'Returned' %}<form method="post">{% csrf_token %}<button class="outline" name="action" value="submit">Submit month →</button></form>{% endif %}</div>{% endif %}</div>
-{% include 'entries.html' %}
+{% if page == 'Worksheets' %}{% include 'grouped.html' %}{% else %}{% include 'entries.html' %}{% endif %}
 {% if page == 'Worksheets' %}<div class="pad"><h3>Client subtotals</h3>{% for c,t in groups %}<p class="flex">{{c}}<b>{{t}}</b></p>{% endfor %}<hr><b class="flex">Total <span>{{monthly}}</span></b></div>{% endif %}</section>
 {% if page == 'Worksheets' and history %}<section><h2>Previous worksheets</h2>{% for old in history %}<div class="person"><a href="?page=Worksheets&month={{old.month}}">{{old.period}} · {{old.month_total}}</a><span class="pill {{old.status}}">{{old.status}}</span><a class="outline" href="?page=Worksheets&month={{old.month}}&pdf">Download PDF</a></div>
 {% if old.client_times %}<div style="background:#f9f7fc;border-radius:12px;padding:14px 18px;margin-bottom:16px">
@@ -60,21 +60,32 @@
 <section class="flush">{% include 'entries.html' %}</section>
 {% endif %}{% elif page == 'Review' %}
 <section><h2>{{first|date:"F Y"}}</h2><div class="figures"><div>Worksheets<b>{{sheets|length}}</b></div><div>Approved and unpaid<b>PHP {{due_total}}</b></div><div>Paid<b>PHP {{paid_total}}</b></div></div><small>Demo rates · Payment tracking only. Mark paid after processing payment separately. Amounts exclude hours without a configured rate.</small></section>
+{% if not q.person %}{% include "request_sheet.html" %}{% endif %}
 {% if q.person %}<p><a href="?page=Review&month={{month}}">← All employee worksheets</a></p>{% endif %}{% for s in sheets %}<details class="panel" {% if s.status == 'Submitted' or q.person or q.show_sheet == s.pk|stringformat:"s" %}open{% endif %}><summary>{{s.owner.get_full_name}} · {{s.total}} <span class="pill {{s.status}}">{{s.status}}</span>{% if s.paid_at %}<span class="pill Paid">Paid · PHP {{s.pay.total}}</span>{% elif s.status == 'Approved' %}<span class="pill Pending">Payment pending</span>{% endif %}<a class="outline direct" href="?page=Review&month={{month}}&person={{s.owner_id}}&pdf">Download PDF</a></summary>
-<div class="actions review-actions">{% include "actions.html" %}</div>{% include 'pay.html' %}{% include 'entries.html' with entries=s.entry_set.all %}
+<div class="actions review-actions">{% include "actions.html" %}</div>{% include 'pay.html' %}{% include 'grouped.html' with grouped=s.grouped %}
 {% if s.status == 'Submitted' or s.status == 'Approved' and not s.paid_at %}
 <form method="post" class="flex foot">{% csrf_token %}<input type="hidden" name="id" value="{{s.pk}}"><input name="reason" placeholder="Reason for return or reopening" required>
 {% if s.status == 'Submitted' %}<button class="outline" name="action" value="return">Return</button><button name="action" value="approve" formnovalidate>Approve month</button>{% else %}<button name="action" value="reopen">Reopen</button>{% endif %}</form>{% endif %}
 <details><summary>Activity history</summary>{% for e in s.event_set.all reversed %}<p>{{e.when}} · {{e.actor.get_full_name}} · {{e.detail}}</p>{% endfor %}</details></details>{% empty %}<section>No worksheets this month.</section>{% endfor %}
 {% if older_months %}<section><h2>Previous months</h2>{% for period in older_months %}<p><a href="?page=Review&month={{period}}&person={{q.person}}">{{period}} · View worksheets →</a></p>{% endfor %}</section>{% endif %}
 {% elif inv %}
+{% if not inv.number %}{% include "sender.html" %}{% endif %}
 <section><div class="flex"><h2>{{inv.client}} · {{inv.number|default:'Draft'}} · {{inv.currency}}</h2><a href="?page=Invoices&month={{month}}">All invoices</a><a href="?page=Clients&month={{inv.month}}&client={{inv.client_id}}">Client time →</a></div>{% include 'invoice_payment.html' %}<div class="actions invoice-actions">{% include "actions.html" %}</div>
 {% if not inv.number %}<form method="post" id="editor">{% csrf_token %}<input type="hidden" name="id" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><div class="grid">{{form.as_div}}</div>
 {% for l in inv.line_set.all %}<div class="row lines"><label>Item<input name="{{l.pk}}-description" value="{{l.description}}" maxlength="400" required></label>{{l.hours}}<label>{% if l.entry_id %}Rate{% else %}Flat fee{% endif %}<input type="number" min="0" step=".0001" required name="{{l.pk}}-rate" value="{{l.rate|floatformat:'-4u'}}"></label><b>{{l.amount}}</b>{% if l.entry_id %}<label><input type="checkbox" name="exclude{{l.pk}}">Exclude</label>{% endif %}</div>{% endfor %}
+<div id="adjustments" style="background:#f8f6fc;padding:18px;border-radius:14px;margin:16px 0">
+<h3>Discounts and fees · {{inv.currency}}</h3>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr))">
+<label>Discount<input type="number" min="0" step="0.0001" name="discount" value="{{inv.discount|floatformat:'-4u'}}"></label>
+<label>Fee charged to client<input type="number" min="0" step="0.0001" name="client_fee" value="{{inv.client_fee|floatformat:'-4u'}}"></label>
+<label>Platform fee · internal<input type="number" min="0" step="0.0001" name="platform_fee" value="{{inv.platform_fee|floatformat:'-4u'}}"></label></div>
+<small>Enter amounts before tax. Platform fees such as Fiverr commissions reduce your payout only and stay off the client PDF.</small></div>
 <div class="flex foot"><button name="action" value="save">Save &amp; recalculate</button><button class="outline" formnovalidate name="action" value="discard" onclick="return confirm('Discard this draft?')">Discard draft</button></div></form>
 {% else %}{% for l in inv.line_set.all %}<p class="flex">{{l.description}} · {{l.hours}} × {{l.rate}}<b>{{l.amount}}</b></p>{% endfor %}{% endif %}
-<hr><p>Subtotal {{inv.subtotal}} · Tax {{inv.taxes}}</p><h2>Balance due · {{inv.currency}} {{inv.balance}}</h2>
+<hr><p>Subtotal {{inv.subtotal}}{% if inv.discount %} · Discount −{{inv.discount|floatformat:"-4"}}{% endif %}{% if inv.client_fee %} · Additional fee +{{inv.client_fee|floatformat:"-4"}}{% endif %} · Tax {{inv.taxes}}</p><h2>Balance due · {{inv.currency}} {{inv.balance}}</h2>
+{% if inv.platform_fee %}<p class="flex" style="padding:14px;background:#f4effa;border-radius:12px">Platform fee · {{inv.currency}} {{inv.platform_fee|floatformat:"-4"}} <b>Net payout · {{inv.currency}} {{inv.net_receipt}}</b></p>{% endif %}
 <div class="flex">{% if not inv.number %}<form method="post">{% csrf_token %}<input name="id" type="hidden" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><button id="final" name="action" value="finalize" onclick="return confirm('Finalize and lock this invoice?')">Finalize invoice</button></form><script>document.querySelector('#editor').oninput=()=>{const b=document.querySelector('#final');b.disabled=true;b.textContent='Save before finalizing';document.querySelector('.invoice-actions').inert=true;document.querySelector('.invoice-actions').style.opacity='.45';document.querySelector('#save-note').hidden=false}</script>{% endif %}</div></section>
 {% else %}
+{% include "sender.html" %}
 <section><h2>Monthly invoices</h2>{% include 'summary.html' %}<div class="flex tabs"><a href="?page=Invoices&month={{month}}">All</a><a href="?page=Invoices&month={{month}}&filter=pending">Pending</a><a href="?page=Invoices&month={{month}}&filter=paid">Paid</a></div>{% include 'invoice_list.html' %}</section>{% include 'billing.html' %}
 {% endif %}{% include "dialogs.html" %}{% endblock %}

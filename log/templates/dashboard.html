@@ -53,4 +53,6 @@
 {% for name,t in sample.mapping %}<p class="flex">{{name}}<b>{{t}}</b></p>{% endfor %}
 {% if forloop.last %}<p class="notice">September 14 shows “.3.00” in Hours. Using 3h from Real Time gives 11h 13m for images, versus 8.21 decimal hours in the sheet.</p>{% endif %}
 {% for d,kind,t,m,name in sample.rows %}<div class="flex">{{d}} · {{kind}} · {{name}} <b>{{t}}</b></div>{% endfor %}</details>{% endfor %}</section>{% endif %}
-<section class="flush"><div class="flex pad"><h2>Recent entries</h2></div>{% include 'entries.html' %}</section>
+<section id="recent" class="flush"><div class="flex pad"><h2>Recent entries</h2></div>{% include 'entries.html' %}</section>
+
+{% if u.is_staff %}{% include "recent_edit.html" %}{% endif %}

@@ -1,0 +1,51 @@
+<style>
+#hoursTip{position:fixed;z-index:9999;pointer-events:none;padding:8px 13px;border-radius:10px;background:#4c246d;color:white;font-size:14px;font-weight:600;white-space:nowrap;box-shadow:0 4px 14px #301d422b}
+svg a[data-hours] rect{pointer-events:all;cursor:pointer}
+svg a[data-hours][data-highlight] circle{fill:#c2266f;stroke:#c2266f}
+</style>
+<div id="hoursTip" role="tooltip" hidden></div>
+<script>
+(()=>{
+ const tip=document.getElementById('hoursTip');
+ let active, touch;
+ const point=e=>e.target.closest?.('a[data-hours]');
+ function hide(){
+   active?.removeAttribute('data-highlight');
+   active=null;
+   touch=null;
+   tip.hidden=true;
+ }
+ function show(link){
+   if(!link || active===link)return;
+   hide();
+   active=link;
+   link.setAttribute('data-highlight','');
+   tip.textContent=link.dataset.hours;
+   tip.hidden=false;
+   const dot=link.querySelector('circle').getBoundingClientRect();
+   const x=(dot.left+dot.right-tip.offsetWidth)/2;
+   tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-6,x))+'px';
+   tip.style.top=(dot.top<tip.offsetHeight+14?dot.bottom+9:dot.top-tip.offsetHeight-9)+'px';
+ }
+ document.addEventListener('pointerover',e=>{if(e.pointerType!=='touch')show(point(e))});
+ document.addEventListener('pointerout',e=>{
+   if(e.pointerType!=='touch' && active===point(e) && active && !active.contains(e.relatedTarget))hide();
+ });
+ document.addEventListener('focusin',e=>show(point(e)));
+ document.addEventListener('focusout',e=>{if(active===point(e))hide()});
+ document.addEventListener('pointerdown',e=>{
+   const link=point(e);
+   if(!link)return hide();
+   touch=null;
+   if(e.pointerType==='touch' && link!==active){show(link);touch=link}
+ });
+ document.addEventListener('click',e=>{
+   if(touch && point(e)===touch){e.preventDefault();touch=null}
+ },true);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
+ window.addEventListener('scroll',hide,true);
+ window.addEventListener('resize',hide);
+ const panel=document.getElementById('teamActivity');
+ if(panel)new MutationObserver(()=>{if(active && !active.isConnected)hide()}).observe(panel,{childList:true});
+})();
+</script>

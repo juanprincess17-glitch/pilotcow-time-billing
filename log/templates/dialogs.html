@@ -8,7 +8,7 @@
 {% if inv and not inv.number %}<p>Finalize the invoice before emailing it.</p>
 {% else %}
 {% if inv %}<p>{{inv.number}} · {{inv.client}} · {{inv.currency}} {{inv.total}}</p><label>Recipient email<input type="email" name="to" required maxlength="254"></label>
-{% else %}<p>To {{recipient|default:"the address set under Employees"}}</p>{% endif %}
+{% else %}<p>To {{recipient|default:"the address set under Employees"}}</p><p>Worksheet PDFs include your current bank details, including the full account number if saved. Check the recipient before sending.</p>{% endif %}
 <p>The PDF will be attached to the email.</p>
 {% if not mail_enabled %}<p class="notice">Email delivery is off in this private demo. A mail server must be configured before sending.</p>{% elif not inv and not recipient %}<p>Set the recipient under Employees first.</p>{% else %}<button name="action" value="send">Send email</button>{% endif %}
 {% endif %}

@@ -1,0 +1,24 @@
+<details class="panel" id="senderSettings">
+<summary>PilotCow sender details &nbsp; <span class="pill {% if sender_defaults %}green{% endif %}">{% if sender_defaults %}Saved{% else %}Set up{% endif %}</span></summary>
+<p>New invoices use these details in every currency. Existing drafts and issued invoices keep their saved details.</p>
+<form method="post">
+{% csrf_token %}
+<div class="grid">{{sender_form.as_div}}</div>
+<button name="action" value="save_sender">Save sender details</button>
+</form>
+</details>
+{% if inv and sender_defaults %}
+<button class="outline" type="button" id="applySender" style="margin-bottom:14px">Use saved sender on this draft</button>
+{{sender_defaults.sender|json_script:"savedSender"}}
+{{sender_defaults.tax_id|json_script:"savedTax"}}
+<script>
+document.getElementById('applySender').onclick = function(){
+ const form = document.getElementById('editor');
+ for (const [field, source] of [['sender','savedSender'],['tax_id','savedTax']]) {
+   form.elements[field].value = JSON.parse(document.getElementById(source).textContent);
+   form.elements[field].dispatchEvent(new Event('input',{bubbles:true}));
+ }
+ form.elements.sender.focus();
+};
+</script>
+{% endif %}

@@ -186,10 +186,15 @@ ClientForm = modelform_factory(
         "address": "Billing address",
     },
 )
+SenderForm = modelform_factory(
+    InvoiceSender, fields=["sender", "tax_id"],
+    widgets={"sender": forms.Textarea(attrs={"rows": 3, "placeholder": "PilotCow Animation Studio, street, city and country"})},
+    labels={"sender": "Business name and address", "tax_id": "Tax ID"},
+)
 InvoiceForm = modelform_factory(
     Invoice,
-    fields=["issued", "sender", "tax_id", "recipient", "tax", "notes"],
-    widgets={"issued": forms.DateInput(attrs={"type": "date"})},
+    fields=["issued", "sender", "tax_id", "recipient", "billing_address", "company_owner", "tax", "notes"],
+    widgets={"issued": forms.DateInput(attrs={"type": "date"}), "sender": forms.Textarea(attrs={"rows": 3}), "billing_address": forms.Textarea(attrs={"rows": 3})},
     labels={"tax": "Tax %", "issued": "Issue date", "recipient": "Bill to"},
 )
 class EntryForm(forms.ModelForm):
@@ -229,10 +234,54 @@ def eligible(c, month):
     ).filter(~retainer_month()).order_by("date", "pk")
 
 
+def outstanding_employees(month):
+    submitted = Sheet.objects.filter(month=month, status__in=["Submitted", "Approved"])
+    return User.objects.filter(is_active=True, is_staff=False).exclude(
+        pk__in=submitted.values("owner_id")).order_by("first_name", "username")
+
+
+def recent_clients(owner, current):
+    if owner.is_staff:
+        return Client.objects.all()
+    return Client.objects.filter(Q(members=owner) | Q(pk=current)).distinct()
+
+
 def change(r, month, clients):
     p = r.POST
     action = p["action"]
     u = r.user
+    if action == "edit_recent":
+        if not u.is_staff:
+            raise PermissionDenied
+        e = get(Entry.objects.select_related("sheet__owner", "client"),
+                pk=int(p["id"]), sheet__month=month)
+        s = e.sheet
+        check(s.status in ("Draft", "Returned", "Submitted") and not s.paid_at and not hasattr(e, "line"),
+              "This entry is locked. Review the worksheet first.")
+        version = entry_version(e)
+        check(p.get("version") == version, "Entry changed. Review the latest version and try again.")
+        reason = p.get("reason", "").strip()
+        check(0 < len(reason) <= 500, "Enter a reason for the change.")
+        before = f"{e.date} {e.client} {e.task} {e.time} billable={e.billable} {e.link}"
+        form = EntryForm(p, instance=e)
+        form.fields["client"].queryset = recent_clients(s.owner, e.client_id)
+        e = validate(form)
+        check(e.date.strftime("%Y-%m") == month, "Keep edits in the same worksheet month.")
+        hours, minutes = int(p["hours"] or 0), int(p["minutes"] or 0)
+        check(0 <= hours <= 24 and 0 <= minutes < 60 and 0 < hours*60+minutes <= 1440,
+              "Enter between 1 minute and 24 hours.")
+        e.minutes = hours*60 + minutes
+        if e.client.method == "Internal":
+            e.billable = False
+        if version != entry_version(e):
+            e.save()
+            if s.status == "Submitted":
+                s.status = "Returned"
+                s.save(update_fields=["status"])
+                messages.info(r, "Worksheet returned for resubmission.")
+            Event.objects.create(sheet=s, actor=u, detail=f"#{e.pk} {before} → {e.date} {e.client} {e.task} {e.time} billable={e.billable} {e.link} · Reason: {reason}")
+            messages.success(r, "Time entry updated.")
+        return r.get_full_path() + "#recent"
     if action in ("stop_timer", "cancel_timer"):
         return timer.finish(r, clients)
     if action == "start_timer":
@@ -303,11 +352,37 @@ def change(r, month, clients):
             s.status in ("Draft", "Returned") and s.entry_set.exists(),
             "Month cannot be submitted.",
         )
+        WorksheetRequest.objects.filter(employee=u, month=month).delete()
         status = "Submitted"
         why = ""
     else:
         if not u.is_staff:
             raise PermissionDenied
+        if action == "cancel_request":
+            WorksheetRequest.objects.filter(pk=int(p["request_id"]), month=month).delete()
+            messages.success(r, "Worksheet reminder removed.")
+            return r.get_full_path()
+        if action == "request_sheet":
+            from .activity import MANILA
+            try:
+                due = date.fromisoformat(p.get("due", ""))
+            except ValueError:
+                raise ValueError("Choose a valid due date.")
+            check(due >= datetime.now(MANILA).date(), "Choose today or a later date.")
+            targets = outstanding_employees(month)
+            if p["employee"] != "all":
+                targets = targets.filter(pk=int(p["employee"]))
+            check(targets, "No outstanding worksheets for this selection.")
+            for person in targets:
+                WorksheetRequest.objects.update_or_create(
+                    employee=person, month=month, defaults={"due": due})
+            messages.success(r, f"Dashboard reminders updated for {len(targets)} employee(s).")
+            return r.get_full_path()
+        if action == "save_sender":
+            defaults = validate(SenderForm(p, instance=InvoiceSender(pk=1)))
+            defaults.save()
+            messages.success(r, "PilotCow sender details saved for new invoices.")
+            return r.get_full_path()
         if action == "exchange":
             rate_form = overview.RateForm(p)
             check(
@@ -333,7 +408,12 @@ def change(r, month, clients):
             messages.success(r, "Salary date saved." if value else "Salary date cleared.")
             return f"/?page=Review&month={month}&show_sheet={s.pk}#salary-{s.pk}"
         if action in ("pay_sheet", "pay_invoice"):
-            finance.payment(u, p, month)
+            source = finance.payment(u, p, month)
+            from .business import linked_payment, owner
+            if source:
+                record = linked_payment(source)
+                if record and owner(u) and p.get("record_details"):
+                    return f"/?page=Ledger&month={month}&add={record.kind}&record={record.pk}"
             return r.get_full_path()
         if action in ("approve", "return", "reopen"):
             s = get(Sheet, pk=int(p["id"]), month=month)
@@ -363,7 +443,12 @@ def change(r, month, clients):
                 fields["increment"] = str(c.increment if c else 0)
             if p.get("method") != "Flat fee":
                 fields["monthly_flat_fee"] = ""
+            for field in ("default_tax", "default_discount", "default_client_fee", "default_platform_fee"):
+                fields[field] = fields.get(field, getattr(c, field, 0)) or 0
             c = validate(f := ClientForm(fields, instance=c))
+            check(0 <= c.default_tax <= 100, "Tax must be between 0 and 100%.")
+            for amount in (c.default_discount, c.default_client_fee, c.default_platform_fee):
+                check(amount >= 0 and money(amount,c.currency) == amount, "Check default amounts and currency precision.")
             if c.monthly_flat_fee is not None:
                 check(c.retainer > 0 and c.retainer == c.monthly_flat_fee,
                       f"Enter a positive monthly flat fee in {c.currency} using its currency precision, or leave it blank.")
@@ -398,7 +483,7 @@ def change(r, month, clients):
             mismatched = Invoice.objects.filter(client=c, number__isnull=True).exclude(
                 currency=c.currency
             )
-            mismatched.exclude(line__rate__gt=0).update(
+            mismatched.filter(discount=0, client_fee=0, platform_fee=0).exclude(line__rate__gt=0).update(
                 currency=c.currency, revision=F("revision") + 1
             )
             if mismatched.exists():
@@ -417,13 +502,17 @@ def change(r, month, clients):
                 c.method == "Flat fee" or (c.method == "Hourly" and entries),
                 "No approved, unreserved billable time.",
             )
+            defaults = InvoiceSender.objects.filter(pk=1).first()
             inv = Invoice.objects.create(
+                sender=defaults.sender if defaults else "PilotCow Animation Studio",
+                tax_id=defaults.tax_id if defaults else "",
                 client=c,
                 month=month,
                 method=c.method,
                 currency=c.currency,
                 issued=date.today(),
-                recipient=f"{c.name} {c.address}",
+                recipient=c.bill_to or c.name, billing_address=c.address, company_owner=c.company_owner,
+                tax=c.default_tax, notes=c.default_notes, client_fee=c.default_client_fee,
             )
             if c.method == "Hourly":
                 for e in entries:
@@ -445,6 +534,15 @@ def change(r, month, clients):
                 Line.objects.create(
                     invoice=inv, description=f"{month} · Monthly retainer", rate=c.retainer
                 )
+            if c.default_discount <= inv.subtotal:
+                inv.discount = c.default_discount
+            else:
+                messages.warning(r, "Default discount exceeds the subtotal. Set it manually on this draft.")
+            if c.default_platform_fee <= inv.total:
+                inv.platform_fee = c.default_platform_fee
+            else:
+                messages.warning(r, "Default platform fee exceeds the total. Set it manually on this draft.")
+            inv.save(update_fields=["discount", "platform_fee"])
             return f"/?page=Invoices&month={month}&invoice={inv.pk}"
         elif action in ("save", "discard", "finalize", "refresh_currency"):
             inv = get(Invoice, pk=int(p["id"]), number=None)
@@ -459,6 +557,8 @@ def change(r, month, clients):
                 check(
                     inv.currency != inv.client.currency, "The currency already matches."
                 )
+                check(not (inv.discount or inv.client_fee or inv.platform_fee),
+                      "Clear the discount and fees before changing currency, then enter them in the new currency.")
                 inv.currency = inv.client.currency
                 inv.line_set.update(
                     rate=inv.client.rate if inv.method == "Hourly" else 0
@@ -467,6 +567,15 @@ def change(r, month, clients):
             elif action == "save":
                 inv.revision += 1
                 inv = validate(InvoiceForm(p, instance=inv))
+                for field in ("discount", "client_fee", "platform_fee"):
+                    if field in p:
+                        value = forms.DecimalField(min_value=0, decimal_places=4, max_digits=14)
+                        try:
+                            amount = value.clean(p[field] or "0")
+                        except forms.ValidationError:
+                            raise ValueError("Enter valid nonnegative amounts for discounts and fees.")
+                        check(amount == money(amount, inv.currency), f"Check decimal places for {inv.currency}.")
+                        setattr(inv, field, amount)
                 check(0 <= inv.tax <= 100, "Enter a tax percentage between 0 and 100.")
                 for l in inv.line_set.all():
                     if p.get(f"exclude{l.pk}") and l.entry_id:
@@ -479,6 +588,8 @@ def change(r, month, clients):
                     inv.line_set.exists(),
                     "Keep at least one line or discard this draft.",
                 )
+                check(inv.discount <= inv.subtotal, "Discount cannot exceed the subtotal.")
+                check(inv.platform_fee <= inv.total, "Platform fee cannot exceed the invoice total.")
             else:
                 check(
                     inv.currency == inv.client.currency,
@@ -530,6 +641,12 @@ def home(r):
     manager = not u.is_staff and Profile.objects.filter(user=u, is_manager=True).exists()
     if manager:
         nav.append("Priorities")
+    from . import business
+    finance_access = business.owner(u)
+    if finance_access:
+        nav.extend(business.PAGES)
+        if q.get("page") in business.PAGES:
+            today = business.localday()
     nav.append("Profile")
     if page not in nav:
         raise PermissionDenied
@@ -543,6 +660,8 @@ def home(r):
             ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
                            ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
         ]
+        if finance_access:
+            admin_groups.append(("Business finance", business.LINKS))
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
     if u.is_staff and page in ("Dashboard", "Activity"):
         from .activity import snapshot, MANILA
@@ -623,6 +742,12 @@ def home(r):
     month = first.strftime("%Y-%m")
     prev = first - timedelta(days=1)
     nxt = (first + timedelta(days=32)).replace(day=1)
+    if page in business.PAGES:
+        try:
+            return business.workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title)
+        except (ValueError, KeyError) as ex:
+            messages.error(r, str(ex))
+            return redirect(f"/?page={page}&month={month}")
     if page == "Priorities" or (not u.is_staff and page in ("Dashboard", "Time")):
         from zoneinfo import ZoneInfo
         local_day = datetime.now(ZoneInfo("Asia/Manila")).date()
@@ -632,6 +757,10 @@ def home(r):
             daily_summary = dict(day=local_day, logged=duration(saved), goal=target,
                                  percent=min(100, saved * 100 // (target * 60)) if target else 0,
                                  left=duration(target * 60 - saved) if target and saved < target * 60 else "")
+            daily_summary["requests"] = WorksheetRequest.objects.filter(employee=u).order_by("due","month")
+            for reminder in daily_summary["requests"]:
+                reminder.period = datetime.strptime(reminder.month, "%Y-%m").strftime("%B %Y")
+                reminder.days_left = (reminder.due - local_day).days
             if r.method == "GET" and "daily_only" in q:
                 return render(r, "my_daily.html", {"daily_summary": daily_summary})
         if page == "Priorities" and (u.is_staff or manager):
@@ -1009,8 +1138,18 @@ def home(r):
                         subset[0].sheet.status if subset else "No time",
                     )
                 )
-        entries = entries[:12]
+        entries = list(entries[:12])
+        if u.is_staff:
+            for e in entries:
+                if e.sheet.status in ("Draft", "Returned", "Submitted") and not e.sheet.paid_at and not hasattr(e, "line"):
+                    e.version = entry_version(e)
+                    e.edit_hours, e.edit_minutes = divmod(e.minutes, 60)
+                    e.choices = recent_clients(e.sheet.owner, e.client_id).order_by("name")
     elif page == "Review":
+        from .activity import MANILA
+        request_today = datetime.now(MANILA).date()
+        outstanding = outstanding_employees(month)
+        requests = WorksheetRequest.objects.filter(month=month, employee__in=outstanding).select_related("employee").order_by("due","employee__first_name")
         sheets = sheets.select_related("owner").order_by("-status", "owner__first_name")
         if q.get("person", "").isdigit():
             sheets = sheets.filter(owner_id=q["person"])
@@ -1030,6 +1169,7 @@ def home(r):
         )
         paid_total = due_total = Decimal("0.00")
         for record in sheets:
+            record.grouped = pdf.worksheet_groups(record.entry_set.select_related("client"))
             record.pay = finance.payroll(record)
             if record.paid_at:
                 paid_total += Decimal(record.pay["total"])
@@ -1051,6 +1191,8 @@ def home(r):
         entries = entries.filter(sheet__owner=u)
         if "pdf" in q:
             return pdf.document(pdf.worksheet(u, first, sheet, entries), q)
+        if page == "Worksheets":
+            grouped = pdf.worksheet_groups(entries)
         if edit:
             entry = get(entries, pk=edit)
             day = entry.date
@@ -1151,6 +1293,8 @@ def home(r):
             data[e.sheet.owner.get_full_name(), e.task] += e.minutes
         breakdown = [(a, b, duration(n)) for (a, b), n in data.items()]
     elif page == "Invoices":
+        sender_defaults = InvoiceSender.objects.filter(pk=1).first()
+        sender_form = SenderForm(instance=sender_defaults, prefix=None, auto_id="default_%s")
         invoices = Invoice.objects.filter(month=month).order_by("-pk")
         summary = finance.totals(invoices)
         if q.get("filter") == "pending":

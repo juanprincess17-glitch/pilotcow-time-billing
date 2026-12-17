@@ -1,0 +1,133 @@
+{% extends 'base.html' %}{% block content %}
+<style>
+.bf{--plum:#4c246d;--rose:#c2266f;--mint:#00755d;--border:#ece7f2;font-variant-numeric:tabular-nums}
+.bf .flex{flex-wrap:wrap;gap:10px}
+.bf h2{margin:0}.bf h1{margin:0;letter-spacing:-1px}.bf small{font-size:12px;color:#655e79;line-height:1.5}
+.bf .top{margin-bottom:22px}.bf .segment a{white-space:nowrap}
+.bf .tiles,.bf .charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:20px}
+.bf .charts{grid-template-columns:minmax(0,1.6fr) minmax(240px,1fr)}
+.bf .tiles section,.bf .charts section{margin:0;min-width:0;padding:20px}
+.bf .tiles b{display:block;font-size:clamp(18px,1.65vw,26px);letter-spacing:-.6px;margin:9px 0;overflow-wrap:anywhere}
+.bf .hero{background:linear-gradient(120deg,#4c246d,#82347f);color:white}.bf .hero small{color:#f6dbff}
+.bf .plus{color:var(--mint)}.bf .minus{color:#ac255d}
+.bf .graph{display:flex;height:212px;gap:4px;align-items:end;background:repeating-linear-gradient(to top,transparent 0 44px,#eee8f4 44px 45px);margin:12px 0 14px}
+.bf a.column{display:block;flex:1;text-align:center;font-size:12px;position:relative;min-width:30px}
+.bf .column i{display:inline-block;width:32%;max-width:25px;background:var(--plum);border-radius:5px 5px 0 0;vertical-align:bottom}
+.bf .column i+i{background:var(--rose);margin-left:3px}.bf .column span{display:block;background:white;padding-top:10px}
+.bf .column:hover,.bf .column:focus{background:#f4e9ff88}
+.bf .cost{margin-top:20px;font-size:13px}.bf .meter{height:7px;background:#f3edf8;border-radius:6px;margin-top:7px}.bf .meter div{height:100%;background:#9260bb;border-radius:6px;min-width:2px}
+.bf .line{padding:14px 0;border-top:1px solid var(--border);overflow-wrap:anywhere}.bf .line:first-of-type{margin-top:12px}
+.bf .grow{flex:1 1 150px}.bf .controls{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.bf .formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:20px 0}
+.bf .formgrid label{display:block}.bf .formgrid input,.bf .formgrid textarea,.bf .formgrid select{margin-top:6px}
+.bf input[type=file]{max-width:100%;height:auto;background:#faf7ff;border:1px dashed #bda3d9;padding:12px}
+.bf .file{background:#f8f6fc;padding:9px 12px;margin-top:8px;border-radius:10px;overflow-wrap:anywhere}
+.bf .mini{font-size:12px;padding:6px 10px;height:auto;min-height:30px}
+.bf .hint{padding:14px;border-radius:12px;background:#f7f2ff;margin:14px 0;color:var(--plum)}
+.bf .charttip{position:fixed;pointer-events:none;z-index:999;background:#421e60;color:white;border-radius:12px;padding:12px;white-space:pre-line;font-size:13px}
+.bf details summary{cursor:pointer}.bf .table{overflow:auto}.bf td,.bf th{padding:12px}
+@media(max-width:1120px){.bf .charts{grid-template-columns:1fr}}@media(max-width:700px){.bf .formgrid,.bf .tiles{grid-template-columns:1fr}.bf .tiles{gap:8px}.bf .tiles section{padding:12px 16px}.bf .tiles b{font-size:20px;margin:4px 0}}
+</style>
+<div class="bf">
+<div class="flex top"><div><h1>{% if page == 'Finance' %}Finance overview{% elif kind and pk %}Edit {{kind|lower}}{% elif kind %}Add {{kind|lower}}{% else %}{{page_title}}{% endif %}</h1><small>Business finance · Owner only</small></div>
+{% if kind %}<a class="outline" href="{{base}}">Cancel</a>{% else %}
+<div class="month"><a href="?page={{page}}&month={{prev|date:'Y-m'}}">‹</a><label>{{first|date:"F Y"}}<input type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&month='+this.value"></label><a href="?page={{page}}&month={{nxt|date:'Y-m'}}">›</a></div>
+{% endif %}</div>
+{% if kind %}
+<section>
+{% if obj.invoice %}<a href="?page=Invoices&month={{obj.invoice.month}}&invoice={{obj.invoice_id}}">{{obj.invoice.number}} · View invoice →</a><p>Platform fee already deducted · {{obj.currency}} {{obj.commission|floatformat:"-4"}}. Record the net payout before any separate bank fee.</p>
+{% elif obj.payroll %}<a href="?page=Review&month={{obj.payroll.month}}&person={{obj.payroll.owner_id}}">View paid worksheet →</a><small>Bank fees are separate from employee pay.</small>
+{% elif kind == "Transfer" %}<div class="hint">Use for transfers to your own PHP account. Enter the total sent, amount received and fee. Only fees count toward expenses.</div>
+{% elif kind == "bank" %}<small>Use a nickname and the last four digits only. Never enter a password or PIN.</small>
+{% elif kind == "plan" %}<small>Renewals stay pending until you confirm each payment. Pausing a plan leaves posted expenses unchanged.</small>
+{% else %}<small>For paid invoices and worksheets, edit the automatic entry instead of entering it twice.</small>{% endif %}
+<form method="post" enctype="multipart/form-data" id="cashForm">{% csrf_token %}{{form.non_field_errors}}
+{% for f in form.hidden_fields %}{{f}}{% endfor %}
+<div class="formgrid">{% for f in form.visible_fields %}<div>{{f.label_tag}}{{f}}{{f.errors}}</div>{% endfor %}</div>
+{% if form.php %}
+<div class="hint" id="conversion"></div>
+<label>Invoices, receipts or payment records<input type="file" name="files" multiple></label><small>Up to 5 MB per file. Private to the owner.</small>
+{% endif %}
+<div class="flex foot"><a href="{{base}}">Cancel</a><button name="action" value="save">Save changes</button></div>
+</form>
+{% if obj.pk and form.php %}
+{% for doc in obj.financefile_set.all %}{% include "finance_file.html" %}{% endfor %}
+{% if not obj.invoice_id and not obj.payroll_id %}<form method="post" onsubmit="return confirm('Void this payment and remove its effect on totals?')">{% csrf_token %}<input type="hidden" name="entry" value="{{obj.pk}}"><button class="outline" name="action" value="void">Void transaction</button></form>{% endif %}
+{% endif %}</section>
+{% if form.php %}
+<script>
+(()=>{
+ const f=document.getElementById('cashForm'), e=f.elements, hint=document.getElementById('conversion');
+ const update=()=>{
+  const cur=e.currency.value, transfer=e.kind.value==='Transfer', amount=Number(e.amount.value)-(transfer?Number(e.commission.value):Number('{{obj.commission|floatformat:"4u"}}'));
+  const auto=cur==='PHP'&&!transfer;
+  e.php.readOnly=auto;
+  if(auto)e.php.value=amount.toFixed(2);
+  const php=Number(e.php.value),fee=Number(e.fee.value);
+  const peso=n=>n.toLocaleString('en-PH',{style:'currency',currency:'PHP'});
+  hint.textContent=transfer?'Only the fee of '+peso(fee+(amount>0?php*Number(e.commission.value)/amount:0))+' counts as spending.':
+   (!php?'Enter the exact peso value from your bank.':(amount>0&&cur!=='PHP'?peso(php/amount)+' per '+cur+' · ':'')+(e.kind.value==='Income'?'Net deposit '+peso(php-fee):'Total debit '+peso(php+fee)));
+ };
+ f.addEventListener('input',update);update();
+})();
+</script>
+{% endif %}
+{% else %}
+{% if missed %}<div class="hint"><a href="?page=Ledger&pending=1">{{missed|length}} payment{{missed|pluralize}} awaiting PHP amounts across all months →</a> · Excluded from totals until confirmed.</div>{% endif %}
+{% if page == 'Finance' or page == 'Reports' %}
+<div class="tiles"><section>Income received<b>₱{{summary.income|floatformat:"2g"}}</b><small>Before recorded platform fees</small></section>
+<section>Expenses paid<b>₱{{summary.spent|floatformat:"2g"}}</b><small>Includes payroll and fees</small></section>
+<section class="hero">Net cash flow<b>₱{{summary.net|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Posted amounts</small></section></div>
+<div class="charts"><section>
+<div class="flex"><h2>Income vs. expenses</h2><div class="segment">{% for n in '36' %}<a class="{% if periods|stringformat:'s' == n %}current{% endif %}" href="{{base}}&range={{n}}">{{n}}m</a>{% endfor %}<a class="{% if periods == 12 %}current{% endif %}" href="{{base}}&range=12">12m</a></div></div>
+<p style="font-size:13px;color:#4c246d">● Income received　<span style="color:#c2266f">● Expenses paid</span></p>
+<div style="overflow:auto"><div class="graph">{% for c in charts %}
+<a class="column" href="?page=Ledger&month={{c.month}}" aria-label="{{c.month}} · Income ₱{{c.income|floatformat:'2g'}} · Expenses ₱{{c.spent|floatformat:'2g'}} · Net ₱{{c.net|floatformat:'2g'}}{% if c.missing %} · Incomplete{% endif %}"><i style="height:{{c.ih}}px"></i><i style="height:{{c.eh}}px"></i><span>{{c.label}}{% if c.missing %}*{% endif %}</span></a>
+{% endfor %}</div></div><small>Choose a month to see transactions. * Missing conversions</small>
+</section><section><h2>{{first|date:"F"}} expenses</h2>
+{% for label,value,pct in summary.parts %}<div class="cost flex">{{label}}<b>₱{{value}}</b></div><div class="meter"><div style="width:{{pct}}%"></div></div>{% empty %}<p>No expenses posted.</p>{% endfor %}
+</section></div>
+<div class="charttip" hidden></div>
+<script>
+(()=>{const tip=document.querySelector('.charttip');for(const el of document.querySelectorAll('.bf .column')){
+ const show=()=>{tip.textContent=el.ariaLabel.split(' · ').join('\n');tip.hidden=false;const r=el.getBoundingClientRect();tip.style.left=Math.max(8,Math.min(innerWidth-tip.offsetWidth-8,r.left))+'px';tip.style.top=Math.max(5,r.top-tip.offsetHeight+12)+'px'};
+ el.onmouseenter=el.onfocus=show;el.onmouseleave=el.onblur=()=>tip.hidden=true;
+}window.addEventListener('scroll',()=>tip.hidden=true,true)})();
+</script>
+{% endif %}
+{% if page == 'Reports' %}
+<section><div class="flex"><h2>Cash flow in PHP</h2><a class="outline" href="{{base}}&csv=1">Download {{first|date:"M"}} CSV</a></div>
+<div class="table"><table><tr><th>Month</th><th>Received</th><th>Paid</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.income|floatformat:"2g"}}</td><td>{{c.spent|floatformat:"2g"}}</td><td>{{c.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
+<section><details><summary>Recent finance changes</summary>{% for change in changes %}<p>{{change.detail}}<small>{{change.time}} UTC · {{change.actor}}</small></p>{% endfor %}</details></section>
+{% endif %}
+{% if page == "Finance" or page == "Renewals" %}
+<section><div class="flex"><h2>{% if page == "Finance" %}Pending · excluded from totals{% else %}Renewals to confirm{% endif %}</h2><a href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a></div>
+{% if page == "Finance" %}<details style="margin:14px 0"><summary>{{invoices|length}} unpaid invoice{{invoices|length|pluralize}} · {{unpaid|length}} approved worksheet{{unpaid|length|pluralize}} awaiting pay</summary>
+{% for i in invoices %}<p><a href="?page=Invoices&month={{month}}&invoice={{i.pk}}">{{i.client}} · {{i.number}} · {{i.currency}} {{i.total}}</a></p>{% endfor %}
+{% for s,p in unpaid %}<p><a href="?page=Review&month={{month}}&person={{s.owner_id}}">{{s.owner.get_full_name}} · PHP {{p.total}}</a></p>{% endfor %}</details>{% endif %}
+{% for due,sub in upcoming %}<div class="line flex"><div>{{sub.vendor}}<small>{% if due < today %}Overdue · {% endif %}{{due|date:"M j, Y"}}</small></div><b>{{sub.currency}} {{sub.amount|floatformat:"-4"}}</b><a class="outline mini" href="?page=Ledger&month={{month}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></div>{% empty %}<small>No renewals pending.</small>{% endfor %}</section>
+{% endif %}
+{% if page == 'Renewals' %}
+<section><h2>Subscriptions</h2>{% for sub in plans %}<div class="line flex"><div class="grow"><b>{{sub.vendor}}</b><small>{{sub.get_frequency_display}} · From {{sub.starts}}</small></div>{{sub.currency}} {{sub.amount|floatformat:"-4"}} <span class="pill">{{sub.state}}</span><a href="{{base}}&add=plan&record={{sub.pk}}">Edit</a></div>{% empty %}<p>Add your first subscription to track upcoming charges.</p>{% endfor %}</section>
+{% endif %}
+{% if page == 'Banks' %}
+<section><div class="flex"><h2>Accounts & statements</h2><a class="outline" href="{{base}}&add=bank">＋ Add account</a></div>
+{% for account in accounts %}<div class="line"><div class="flex"><b>{{account}} {% if account.last_four %}·· {{account.last_four}}{% endif %}{% if account.archived %} · Archived{% endif %}</b><a href="{{base}}&add=bank&record={{account.pk}}">Edit</a></div>
+{% for doc in account.files %}{% include "finance_file.html" %}{% endfor %}
+<details><summary>＋ Upload {{first|date:"F Y"}} statement</summary><form method="post" enctype="multipart/form-data">{% csrf_token %}<input name="account" type="hidden" value="{{account.pk}}"><input type="file" name="files" multiple required><button name="action" value="statement">Upload</button></form></details>
+</div>{% empty %}<p>Add a bank or Wise wallet to start filing monthly statements.</p>{% endfor %}</section>
+{% endif %}
+{% if page == 'Finance' or page == 'Ledger' or page == 'Banks' %}
+<section><div class="flex"><h2>{% if page == 'Finance' %}Recent transactions{% elif q.pending %}Missing PHP amounts{% elif search %}Search results · All months{% else %}Transactions{% endif %}</h2>
+{% if page == 'Finance' %}<a href="?page=Ledger&month={{month}}">View all →</a>{% endif %}</div>
+<div class="controls"><a class="outline" href="?page=Ledger&month={{month}}&add=Income">＋ Income</a><a class="outline selected" href="?page=Ledger&month={{month}}&add=Expense">＋ Expense</a><a class="outline" href="?page=Banks&month={{month}}&add=Transfer">＋ Transfer</a></div>
+{% if page == 'Ledger' %}<form method="get" class="flex"><input type="hidden" name="page" value="Ledger"><input name="search" class="grow" value="{{search}}" placeholder="Search all months, categories or files"><button>Search</button></form>{% endif %}
+{% for doc in statements %}<a href="?page=Banks&month={{doc.month}}">{{doc.month}} · {{doc.name}}</a>{% endfor %}
+{% for e in rows %}<div class="line flex"><div class="grow"><b>{{e.title}}</b><small>{{e.day|date:"M j, Y"}} · {{e.category}}{% if e.account %} · {{e.account}}{% endif %}{% if e.destination %} → {{e.destination}}{% endif %}</small></div>
+<div>{{e.currency}} {{e.amount|floatformat:"-4g"}}<small>{{e.kind}}{% if e.rate and e.currency != 'PHP' and e.kind != 'Transfer' %} · ₱{{e.rate|floatformat:4}}{% endif %}</small></div>
+<div style="min-width:135px;text-align:right">{% if e.php == None %}<span class="pill Pending">Enter PHP</span>{% else %}<b class="{% if e.impact < 0 %}minus{% else %}plus{% endif %}">₱{{e.impact|floatformat:"2g"}}</b>{% endif %}<small>{% if e.bank_fee %}Bank fee ₱{{e.bank_fee|floatformat:2}} {% endif %}{% if e.platform_php %}Platform ₱{{e.platform_php|floatformat:2}}{% endif %}{% if e.files %} · {{e.files|length}} file{{e.files|length|pluralize}}{% endif %}</small></div>
+<a class="outline mini" href="?page=Ledger&add={{e.kind}}&record={{e.pk}}&month={{month}}">Edit</a></div>
+{% empty %}<p>No matching transactions.</p>{% endfor %}</section>
+{% endif %}
+{% endif %}</div>
+{% endblock %}

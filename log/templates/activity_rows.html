@@ -14,8 +14,8 @@
 <path d="M13 6H169 M13 24H169 M13 41H169" stroke="#eee9f3"/>
 <polyline points="{% for point in row.trend %}{{point.x}},{{point.y}} {% endfor %}" fill="none" stroke="#713695" stroke-width="2"/>
 {% for point in row.trend %}
-<a href="/?page=Daily&amp;month={{point.day|date:'Y-m'}}&amp;day={{point.day|date:'Y-m-d'}}" aria-label="{{point.day|date:'M j'}} · {{point.total}}">
-<title>{{point.day|date:"D, M j"}} · {{point.total}}</title>
+<a data-hours="{{point.day|date:"D, M j"}} · {{point.total}}" href="/?page=Daily&amp;month={{point.day|date:'Y-m'}}&amp;day={{point.day|date:'Y-m-d'}}" aria-label="{{point.day|date:'M j'}} · {{point.total}}">
+
 <rect x="{{point.x|add:'-12'}}" width="24" height="64" fill="transparent"/>
 <circle cx="{{point.x}}" cy="{{point.y}}" r="3" fill="{% if forloop.last %}#c2266f{% else %}white{% endif %}" stroke="{% if forloop.last %}#c2266f{% else %}#713695{% endif %}" stroke-width="1.8"/>
 <text x="{{point.x}}" y="59" text-anchor="middle" font-size="12" fill="#59657b">{{point.day|date:"j"}}</text>

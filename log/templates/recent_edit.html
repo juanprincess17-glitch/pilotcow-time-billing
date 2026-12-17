@@ -1,0 +1,26 @@
+<style>
+.recent-edit{width:min(510px,94vw);max-height:90vh}
+.recent-edit label{display:block;margin:12px 0 0}
+.recent-edit .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.recent-edit h2{margin:0}
+</style>
+{% for e in entries %}{% if e.version %}
+<dialog class="recent-edit" id="recent-{{e.pk}}" aria-labelledby="edit-title-{{e.pk}}">
+<form method="post">{% csrf_token %}
+<input type="hidden" name="id" value="{{e.pk}}"><input type="hidden" name="version" value="{{e.version}}">
+<h2 id="edit-title-{{e.pk}}">Edit time entry</h2>
+<small>{{e.sheet.owner.get_full_name|default:e.sheet.owner.username}} · {{e.sheet.period}}</small>
+<div class="pair">
+<label>Work date<input type="date" name="date" required value="{{e.date|date:'Y-m-d'}}"></label>
+<label>Client<select name="client" required onchange="this.form.elements.billable.disabled=this.selectedOptions[0].dataset.internal==='yes';if(this.form.elements.billable.disabled)this.form.elements.billable.checked=false">
+{% for c in e.choices %}<option value="{{c.pk}}" data-internal="{% if c.method == 'Internal' %}yes{% endif %}" {% if c.pk == e.client_id %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label></div>
+<label>Task description<input name="task" value="{{e.task}}" maxlength="240" required></label>
+<div class="pair"><label>Hours<input type="number" name="hours" min="0" max="24" value="{{e.edit_hours}}" required></label>
+<label>Minutes<input type="number" name="minutes" min="0" max="59" value="{{e.edit_minutes}}" required></label></div>
+<label>Work link (optional)<input type="url" name="link" value="{{e.link}}" maxlength="2048"></label>
+<label><input type="checkbox" name="billable" {% if e.billable %}checked{% endif %} {% if e.client.method == 'Internal' %}disabled{% endif %}> Billable</label>
+<label>Reason for change<input name="reason" maxlength="500" required placeholder="What needs correcting?"></label>
+{% if e.sheet.status == "Submitted" %}<p>Saving changes returns this worksheet for resubmission.</p>{% endif %}
+<div class="flex foot"><button type="button" class="outline" onclick="this.closest('dialog').close()">Cancel</button><button name="action" value="edit_recent">Save changes</button></div>
+</form></dialog>
+{% endif %}{% endfor %}

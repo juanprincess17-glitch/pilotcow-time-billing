@@ -1,4 +1,5 @@
 <style>
+.admin-nav details summary.category::after{content:"＋";float:right}.admin-nav details[open] summary.category::after{content:"−"}
 .workspace nav.admin-nav{display:flex;flex-direction:column;align-items:stretch;gap:2px;flex-shrink:0}
 .workspace nav.admin-nav a{height:36px;white-space:nowrap;display:flex;gap:10px;align-items:center;padding:0 11px;border:0;border-radius:9px;font-size:14px}
 .admin-nav .category{padding:14px 11px 4px;text-transform:uppercase;font-size:10px;letter-spacing:1.6px;color:#875787;font-weight:700}
@@ -14,9 +15,40 @@
 </style>
 <button class="outline menu-launch" aria-controls="adminNav" aria-expanded="false" onclick="this.setAttribute('aria-expanded',document.getElementById('adminNav').classList.toggle('show'))">☰ Menu</button>
 <nav class="admin-nav" id="adminNav" aria-label="Administration">
+<button type="button" class="outline" style="justify-content:space-between;margin:10px 0" onclick="document.getElementById('jump').showModal()">Search <small>Ctrl K</small></button>
 {% for group,links in admin_groups %}
-{% if group %}<div class="category">{{group}}</div>{% endif %}
+{% if group %}<details><summary class="category">{{group}}</summary>{% endif %}
 {% for route,label,icon in links %}
 <a {% if page == route %}class="active" aria-current="page"{% endif %} href="/?page={{route}}&month={{month}}{% if client.pk and route == "Clients" or client.pk and route == "Billing" and client.method != "Internal" %}&client={{client.pk}}{% endif %}"><svg viewBox="0 0 24 24"><use href="#{{icon}}"/></svg>{{label}}</a>
-{% endfor %}{% endfor %}
+{% endfor %}{% if group %}</details>{% endif %}{% endfor %}
 </nav>
+
+<dialog id="jump" aria-label="Search PilotCow">
+<div class="flex"><h2>Search PilotCow</h2><button type="button" class="outline" onclick="this.closest('dialog').close()">Close</button></div>
+<input type="search" placeholder="Search pages or records" aria-label="Search pages or records" autofocus>
+<div id="jumpPages" style="max-height:44vh;overflow:auto"></div>
+<a style="display:block;margin-top:14px" data-search="History">Search tasks and time logs →</a>
+{% if finance_access %}<a style="display:block;margin-top:14px" data-search="Ledger">Search transactions and files →</a>{% endif %}
+</dialog>
+<script>
+(()=>{
+ const nav=document.getElementById('adminNav'), dialog=document.getElementById('jump'), field=dialog.querySelector('input'), list=document.getElementById('jumpPages');
+ document.body.append(dialog);
+ const group=nav.querySelector('a.active')?.closest('details');
+ if(group)group.open=true;
+ const links=Array.from(nav.querySelectorAll('a'));
+ function update(){
+  list.replaceChildren();
+  for(const a of links){
+   const label=a.textContent.trim(), category=a.closest('details')?.querySelector('summary').textContent||'';
+   if(!(category+' '+label).toLowerCase().includes(field.value.trim().toLowerCase()))continue;
+   const copy=document.createElement('a');
+   copy.href=a.href;copy.style='display:block;padding:10px 4px;border-bottom:1px solid #eee8f5';copy.textContent=label;list.append(copy);
+  }
+  for(const link of dialog.querySelectorAll('[data-search]'))link.href='/?page='+link.dataset.search+'&search='+encodeURIComponent(field.value);
+ }
+ field.oninput=update;update();
+ field.onkeydown=e=>{if(e.key==='Enter')(list.firstChild||dialog.querySelector('[data-search]')).click()};
+ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();dialog.showModal();field.focus()}});
+})();
+</script>

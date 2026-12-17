@@ -25,6 +25,14 @@ def duration(n):
 
 
 class Client(m.Model):
+    bill_to = m.CharField(max_length=240, blank=True)
+    default_notes = m.CharField(max_length=300, blank=True)
+    default_discount = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+    default_client_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+    default_platform_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+    default_tax = m.DecimalField(max_digits=14, decimal_places=2, default=0)
+
+    company_owner = m.CharField(max_length=120, blank=True)
     monthly_flat_fee = m.DecimalField(max_digits=11, decimal_places=4, null=True, blank=True)
 
     @property
@@ -116,6 +124,20 @@ class Entry(m.Model):
 
 
 class Invoice(m.Model):
+    billing_address = m.CharField(max_length=240, blank=True)
+    company_owner = m.CharField(max_length=120, blank=True)
+    discount = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+    client_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+    platform_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
+
+    @property
+    def net_receipt(self):
+        return money(self.total - self.platform_fee, self.currency)
+
+    @property
+    def taxable(self):
+        return money(self.subtotal - self.discount + self.client_fee, self.currency)
+
     paid_at = m.DateTimeField(null=True)
 
     @property
@@ -134,7 +156,7 @@ class Invoice(m.Model):
     number = m.CharField(max_length=30, unique=True, null=True)
     issued = m.DateField()
     sender = m.CharField(
-        max_length=160, default="PilotCow Studio, Example Street, Demo City"
+        max_length=160, default="PilotCow Animation Studio"
     )
     tax_id = m.CharField(max_length=60, blank=True)
     recipient = m.CharField(max_length=240)
@@ -147,11 +169,11 @@ class Invoice(m.Model):
 
     @property
     def taxes(self):
-        return money(self.subtotal * self.tax / 100, self.currency)
+        return money(self.taxable * self.tax / 100, self.currency)
 
     @property
     def total(self):
-        return self.subtotal + self.taxes
+        return self.taxable + self.taxes
 
 
 class Line(m.Model):
@@ -270,3 +292,108 @@ class TeamReminder(m.Model):
 class Presence(m.Model):
     employee = m.OneToOneField(User, on_delete=m.CASCADE)
     seen = m.DateTimeField()
+
+
+class InvoiceSender(m.Model):
+    sender = m.CharField(max_length=160)
+    tax_id = m.CharField(max_length=60, blank=True)
+
+
+class WorksheetRequest(m.Model):
+    employee = m.ForeignKey(User, on_delete=m.CASCADE)
+    month = m.CharField(max_length=7)
+    due = m.DateField()
+
+    class Meta:
+        constraints = [m.UniqueConstraint(fields=["employee", "month"], name="one_request_per_employee_month")]
+
+
+class BankAccount(m.Model):
+    name = m.CharField(max_length=100, unique=True)
+    provider = m.CharField(max_length=80)
+    currency = m.CharField(max_length=3, choices=CURRENCIES, default="PHP")
+    last_four = m.CharField(max_length=4, blank=True)
+    archived = m.BooleanField(default=False)
+
+    def __str__(self):
+        return f"{self.provider} · {self.name} ({self.currency})"
+
+
+class Subscription(m.Model):
+    vendor = m.CharField(max_length=120)
+    currency = m.CharField(max_length=3, choices=CURRENCIES, default="USD")
+    amount = m.DecimalField(max_digits=16, decimal_places=4)
+    starts = m.DateField()
+    frequency = m.IntegerField(choices=[(1,"Monthly"),(3,"Quarterly"),(12,"Yearly")], default=1)
+    account = m.ForeignKey(BankAccount, null=True, blank=True, on_delete=m.PROTECT)
+    state = m.CharField(max_length=10, choices=[(v,v) for v in ("Active","Paused","Cancelled")], default="Active")
+
+    def __str__(self):
+        return self.vendor
+
+
+class CashEntry(m.Model):
+    kind = m.CharField(max_length=10, choices=[(v,v) for v in ("Income","Expense","Transfer")])
+    title = m.CharField(max_length=200)
+    category = m.CharField(max_length=80)
+    day = m.DateField()
+    currency = m.CharField(max_length=3, choices=CURRENCIES, default="PHP")
+    amount = m.DecimalField(max_digits=16, decimal_places=4)
+    php = m.DecimalField(max_digits=16, decimal_places=2, null=True)
+    fee = m.DecimalField(max_digits=16, decimal_places=2, default=0)
+    commission = m.DecimalField(max_digits=16, decimal_places=4, default=0)
+    account = m.ForeignKey(BankAccount, null=True, blank=True, on_delete=m.PROTECT)
+    destination = m.ForeignKey(BankAccount, related_name="incoming", null=True, blank=True, on_delete=m.PROTECT)
+    notes = m.TextField(max_length=600, blank=True)
+    invoice = m.ForeignKey(Invoice, null=True, on_delete=m.PROTECT)
+    payroll = m.ForeignKey(Sheet, null=True, on_delete=m.PROTECT)
+    subscription = m.ForeignKey(Subscription, null=True, on_delete=m.PROTECT)
+    renewal = m.DateField(null=True)
+    void = m.BooleanField(default=False)
+    revision = m.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            m.UniqueConstraint(fields=[field], condition=m.Q(void=False), name="active_cash_"+field)
+            for field in ("invoice","payroll")
+        ] + [m.UniqueConstraint(fields=["subscription","renewal"],condition=m.Q(void=False),name="active_renewal")]
+
+    @property
+    def rate(self):
+        if self.php is None or self.amount <= self.commission:
+            return None
+        return self.php/(self.amount-self.commission)
+
+    @property
+    def bank_fee(self):
+        if self.kind=="Transfer" and self.rate:
+            return self.fee+money(self.commission*self.rate,"PHP")
+        return self.fee
+
+    @property
+    def platform_php(self):
+        if self.kind=="Transfer":
+            return Decimal(0)
+        return money(self.commission*self.rate,"PHP") if self.rate else Decimal(0)
+
+    @property
+    def impact(self):
+        if self.php is None:
+            return None
+        if self.kind == "Transfer":
+            return -self.bank_fee
+        return (self.php if self.kind == "Income" else -self.php)-self.fee
+
+
+class FinanceFile(m.Model):
+    entry = m.ForeignKey(CashEntry, null=True, on_delete=m.PROTECT)
+    account = m.ForeignKey(BankAccount, null=True, on_delete=m.PROTECT)
+    month = m.CharField(max_length=7)
+    name = m.CharField(max_length=255)
+    encrypted = m.BinaryField()
+
+
+class FinanceChange(m.Model):
+    actor = m.ForeignKey(User, on_delete=m.PROTECT)
+    time = m.DateTimeField(auto_now_add=True)
+    detail = m.TextField()

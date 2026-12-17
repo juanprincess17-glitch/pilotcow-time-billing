@@ -6,3 +6,8 @@
 </div>
 {% if d.goal %}<div style="margin:10px 0;background:#eee8f4;border-radius:8px;overflow:hidden"><div style="height:7px;width:{{d.percent}}%;background:{% if d.left %}#753e96{% else %}#08785e{% endif %}"></div></div>{% endif %}
 {% endwith %}
+{% for item in daily_summary.requests %}
+<a href="?page=Worksheets&amp;month={{item.month}}" style="display:block;background:#fff1dc;color:#804300;font-size:13px;padding:9px 12px;border-radius:10px;margin-top:10px;line-height:1.5">
+<b>Submit {{item.period}} worksheet →</b><br>
+{% if item.days_left < 0 %}Overdue{% elif item.days_left == 0 %}Due today{% elif item.days_left == 1 %}Due tomorrow{% else %}Due{% endif %} · {{item.due|date:"D, M j, Y"}}</a>
+{% endfor %}

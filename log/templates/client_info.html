@@ -3,8 +3,15 @@
 <div class="flex edit-head"><h2>{% if client %}Edit {{client}}<input type="hidden" name="id" value="{{client.pk}}">{% else %}Add client{% endif %}</h2>
 <div class="actions"><a href="?page=ClientInfo&month={{month}}">Cancel</a><button name="action" value="client">Save client</button></div></div>
 <section><h2>Client details</h2>
-<div class="grid"><label>Client name{{form.name}}</label><label>WhatsApp number with country code{{form.whatsapp}}</label></div>
-<label>Billing address{{form.address}}</label></section>
+<div class="grid"><label>Client name{{form.name}}</label><label>Company owner{{form.company_owner}}</label>
+<label>Billing address{{form.address}}</label><label>WhatsApp number with country code{{form.whatsapp}}</label></div></section>
+<section id="invoiceDefaults"><h2>Invoice defaults</h2>
+<small>Used for new drafts only. Leave Bill to blank to use the client name. Address and owner come from Client details above.</small>
+<div class="grid" style="margin-top:16px">
+<label>Bill to{{form.bill_to}}</label><label>Tax %{{form.default_tax}}</label>
+<label>Discount{{form.default_discount}}</label><label>Fee charged to client{{form.default_client_fee}}</label>
+<label>Platform fee · internal{{form.default_platform_fee}}</label><label>Invoice notes{{form.default_notes}}</label>
+</div><small>Discounts and fees are fixed amounts in the selected billing currency. Review them if you change currency.</small></section>
 <section><h2>Billing settings</h2>
 {% if client.method == "Flat fee" %}<p id="hourly-warning" hidden>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}
 <div class="grid"><label>Billing method{{form.method}}</label><label>Currency{{form.currency}}</label><label data-hourly>Hourly rate{{form.rate}}</label><label data-hourly>Round up per entry (minutes, 0 = exact){{form.increment}}</label>
@@ -37,8 +44,8 @@
 <section class="flush"><div class="flex pad"><h2>Client directory</h2><a class="outline" href="?page=ClientInfo&new&month={{month}}">＋ Add client</a></div>
 {% for c in clients %}
 <div class="pad" style="border-top:1px solid #eee8f4;display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-<div class="client" style="flex:2 1 185px"><b class="logo c{{c.pk}}">{{c.initials}}</b><div style="overflow-wrap:anywhere"><strong>{{c}}</strong><small>{{c.method}}{% if c.method != 'Internal' %} · {{c.currency}}{% if c.method == "Flat fee" and c.retainer %} {{c.retainer}} / month{% endif %}{% endif %}</small></div></div>
-<div style="flex:2 1 180px;overflow-wrap:anywhere">{{c.address|default:"No billing address"}}{% if c.whatsapp %}<small>WhatsApp +{{c.whatsapp}}</small>{% endif %}</div>
+<div class="client" style="flex:2 1 185px"><b class="logo c{{c.pk}}">{{c.initials}}</b><div style="overflow-wrap:anywhere"><strong>{{c}}</strong><small>{{c.address|default:"No billing address"}}</small><small>{{c.method}}{% if c.method != 'Internal' %} · {{c.currency}}{% if c.method == "Flat fee" and c.retainer %} {{c.retainer}} / month{% endif %}{% endif %}</small></div></div>
+<div style="flex:2 1 180px;overflow-wrap:anywhere">{% if c.company_owner %}Owner · {{c.company_owner}}{% endif %}{% if c.whatsapp %}<small>WhatsApp +{{c.whatsapp}}</small>{% endif %}</div>
 <div class="actions"><a href="?page=Clients&client={{c.pk}}&month={{month}}">Report</a><a class="outline" href="?page=ClientInfo&client={{c.pk}}&month={{month}}">Edit info</a></div>
 </div>{% empty %}<p class="pad">Add your first client to get started.</p>{% endfor %}</section>
 {% endif %}

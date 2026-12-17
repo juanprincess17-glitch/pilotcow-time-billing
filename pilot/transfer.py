@@ -1,4 +1,7 @@
 import os
+import tempfile
+from django.http import FileResponse
+from log.business import owner
 import zlib
 from itertools import chain
 from cryptography.fernet import Fernet, InvalidToken
@@ -30,12 +33,16 @@ class LoginLimit:
 
 
 @transaction.atomic
-def snapshot(key):
+def snapshot(key, *, separate=False):
     if models.RunningTimer.objects.exists():
         raise ValueError("Stop all timers first.")
     def rows():
         for model in chain([User], models.Client._meta.app_config.get_models()):
+            if separate and model is models.FinanceFile:
+                continue
             for row in model.objects.all():
+                if isinstance(row, models.FinanceFile):
+                    row.encrypted = cipher().decrypt(bytes(row.encrypted))
                 if isinstance(row, models.Profile) and row.bank_data:
                     row.bank_data = cipher().decrypt(row.bank_data.encode()).decode()
                 yield row
@@ -52,6 +59,8 @@ def restore(key, data):
         row = obj.object
         if isinstance(row, models.Profile) and row.bank_data:
             row.bank_data = cipher().encrypt(row.bank_data.encode()).decode()
+        if isinstance(row, models.FinanceFile):
+            row.encrypted = cipher().encrypt(bytes(row.encrypted))
         obj.save()
     if not User.objects.filter(is_staff=True, is_active=True).exists():
         raise ValueError("Missing administrator")
@@ -60,15 +69,15 @@ def restore(key, data):
 @never_cache
 @login_required
 def export(request):
-    if not request.user.is_staff:
+    if not owner(request.user):
         raise Http404
     if request.method == "POST":
         key = request.session.pop("export_key", None)
         if key and request.POST.get("key") == key and request.user.check_password(request.POST.get("password","")):
             if models.RunningTimer.objects.exists():
                 return HttpResponse("Stop all timers, then reload the backup page.", status=409)
-            return HttpResponse(snapshot(key), content_type="application/octet-stream",
-                                headers={"Content-Disposition": 'attachment; filename="PilotCow.pcbackup"'})
+            return FileResponse(archive(key), as_attachment=True, filename="PilotCow.pcbackup",
+                                content_type="application/octet-stream")
         return HttpResponse("Reload the backup page and check your password.", status=403)
     request.session["export_key"] = Fernet.generate_key().decode()
     return render(request, "transfer.html", {"key": request.session["export_key"]})
@@ -81,11 +90,48 @@ def setup(request):
         raise Http404
     if request.method == "POST":
         file = request.FILES.get("backup")
-        if file and file.size <= 16000000:
+        if file and file.size <= 1024**3:
             try:
-                restore(key, file.read())
+                recover(key, file)
                 return redirect("/login/")
             except (InvalidToken, ValueError):
                 pass
         return HttpResponse("Check the encrypted backup and Render transfer key.", status=400)
     return render(request, "transfer.html")
+
+# A fresh key for each archive binds all indexed records to the same export.
+@transaction.atomic
+def archive(key):
+    stream = tempfile.SpooledTemporaryFile(max_size=2**20)
+    files = models.FinanceFile.objects.order_by("pk")
+    if not files.exists():
+        stream.write(snapshot(key))
+    else:
+        secret = Fernet.generate_key()
+        stream.write(b"PCF1\n"+Fernet(key).encrypt(secret+str(files.count()).encode())+b"\n")
+        stream.write(snapshot(secret, separate=True)+b"\n")
+        for i, row in enumerate(files.iterator(chunk_size=1)):
+            row.encrypted = cipher().decrypt(bytes(row.encrypted))
+            raw = serializers.serialize("json", [row]).encode()
+            stream.write(Fernet(secret).encrypt(i.to_bytes(8,"big")+raw)+b"\n")
+    stream.seek(0)
+    return stream
+
+
+@transaction.atomic
+def recover(key, stream):
+    if stream.read(5)!=b"PCF1\n":
+        stream.seek(0)
+        return restore(key, stream.read(64*1024**2))
+    header = Fernet(key).decrypt(stream.readline(512).strip())
+    secret, count = header[:44], int(header[44:])
+    restore(secret, stream.readline(64*1024**2).strip())
+    for i in range(count):
+        raw = Fernet(secret).decrypt(stream.readline(12*1024**2).strip())
+        if raw[:8]!=i.to_bytes(8,"big"):
+            raise InvalidToken
+        obj, = serializers.deserialize("json", raw[8:])
+        obj.object.encrypted = cipher().encrypt(bytes(obj.object.encrypted))
+        obj.save()
+    if stream.read(1):
+        raise InvalidToken

@@ -1,0 +1,2 @@
+<form class="flex file" method="post" onsubmit="return confirm('Remove this attachment?')">{% csrf_token %}<input type="hidden" name="document" value="{{doc.pk}}">
+<a href="{{base}}&file={{doc.pk}}">↓ {{doc.name}}</a><button class="outline mini" name="action" value="remove">Remove</button></form>

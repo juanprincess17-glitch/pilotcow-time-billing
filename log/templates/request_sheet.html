@@ -1,0 +1,22 @@
+<section id="requestSheet">
+<h2>Request worksheets · {{first|date:"F Y"}}</h2>
+{% if outstanding %}
+<form method="post" class="flex" style="align-items:end;flex-wrap:wrap;gap:14px">
+{% csrf_token %}
+<label style="flex:2 1 220px">Employees<select name="employee" required>
+<option value="all">Everyone who hasn't submitted ({{outstanding|length}})</option>
+{% for person in outstanding %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}
+</select></label>
+<label style="flex:1 1 160px">Due date · Manila<input type="date" required name="due" min="{{request_today|date:'Y-m-d'}}"></label>
+<button name="action" value="request_sheet">Request submission</button>
+</form>
+<small>Posts a dashboard reminder. Request again to update the due date.</small>
+{% for item in requests %}
+<form method="post" class="flex" style="border-top:1px solid #eee8f4;margin-top:12px;padding-top:12px;flex-wrap:wrap">
+{% csrf_token %}<input type="hidden" name="request_id" value="{{item.pk}}">
+<b>{{item.employee.get_full_name|default:item.employee.username}}</b>
+<span class="pill Pending">{% if item.due < request_today %}Overdue{% else %}Due{% endif %} · {{item.due|date:"M j, Y"}}</span>
+<button class="outline" name="action" value="cancel_request">Remove reminder</button>
+</form>{% endfor %}
+{% else %}<small>No outstanding worksheets for active employees.</small>{% endif %}
+</section>

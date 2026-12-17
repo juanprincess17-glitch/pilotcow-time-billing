@@ -54,4 +54,4 @@
  for(const event of ['pointerdown','keydown','scroll','visibilitychange']) document.addEventListener(event,signal,{passive:true,capture:true});
  signal();
 })();
-</script>{% endif %}</main></body></html>
+</script>{% endif %}</main>{% if personal_stats or activity %}{% include "hours_tip.html" %}{% endif %}</body></html>
