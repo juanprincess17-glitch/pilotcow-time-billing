@@ -78,10 +78,11 @@
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr))">
 <label>Discount<input type="number" min="0" step="0.0001" name="discount" value="{{inv.discount|floatformat:'-4u'}}"></label>
 <label>Fee charged to client<input type="number" min="0" step="0.0001" name="client_fee" value="{{inv.client_fee|floatformat:'-4u'}}"></label>
-<label>Platform fee · internal<input type="number" min="0" step="0.0001" name="platform_fee" value="{{inv.platform_fee|floatformat:'-4u'}}"></label></div>
-<small>Enter amounts before tax. Platform fees such as Fiverr commissions reduce your payout only and stay off the client PDF.</small></div>
+<label>Platform fee · deducted from invoice<input type="number" min="0" step="0.0001" name="platform_fee" value="{{inv.platform_fee|floatformat:'-4u'}}"></label></div>
+<small>Enter amounts before tax. Platform fees reduce the invoice total after tax and appear under deductions on the PDF.</small></div>
 <div class="flex foot"><button name="action" value="save">Save &amp; recalculate</button><button class="outline" formnovalidate name="action" value="discard" onclick="return confirm('Discard this draft?')">Discard draft</button></div></form>
 {% else %}{% for l in inv.line_set.all %}<p class="flex">{{l.description}} · {{l.hours}} × {{l.rate}}<b>{{l.amount}}</b></p>{% endfor %}{% endif %}
+{% if inv.bank_fee_php and inv.currency != "PHP" and not inv.bank_fee_rate %}<p class="notice">Confirm the PHP bank fee rate in Edit payment details to include it in this invoice.</p>{% endif %}
 <hr><p>Subtotal {{inv.subtotal}}{% if inv.discount %} · Discount −{{inv.discount|floatformat:"-4"}}{% endif %}{% if inv.client_fee %} · Additional fee +{{inv.client_fee|floatformat:"-4"}}{% endif %} · Tax {{inv.taxes}}</p><h2>Balance due · {{inv.currency}} {{inv.balance}}</h2>
 {% if inv.total_deductions %}<p class="flex" style="padding:14px;background:#f4effa;border-radius:12px">Deductions · {{inv.currency}} {{inv.total_deductions|floatformat:"-4"}} <b>Net payout · {{inv.currency}} {{inv.net_receipt}}</b></p>{% endif %}
 <div class="flex">{% if not inv.number %}<form method="post">{% csrf_token %}<input name="id" type="hidden" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><button id="final" name="action" value="finalize" onclick="return confirm('Finalize and lock this invoice?')">Finalize invoice</button></form><script>document.querySelector('#editor').oninput=()=>{const b=document.querySelector('#final');b.disabled=true;b.textContent='Save before finalizing';document.querySelector('.invoice-actions').inert=true;document.querySelector('.invoice-actions').style.opacity='.45';document.querySelector('#save-note').hidden=false}</script>{% endif %}</div></section>

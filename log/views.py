@@ -538,7 +538,7 @@ def change(r, month, clients):
                 inv.discount = c.default_discount
             else:
                 messages.warning(r, "Default discount exceeds the subtotal. Set it manually on this draft.")
-            if c.default_platform_fee <= inv.total:
+            if c.default_platform_fee <= inv.gross_total:
                 inv.platform_fee = c.default_platform_fee
             else:
                 messages.warning(r, "Default platform fee exceeds the total. Set it manually on this draft.")
@@ -589,7 +589,7 @@ def change(r, month, clients):
                     "Keep at least one line or discard this draft.",
                 )
                 check(inv.discount <= inv.subtotal, "Discount cannot exceed the subtotal.")
-                check(inv.platform_fee <= inv.total, "Platform fee cannot exceed the invoice total.")
+                check(inv.platform_fee <= inv.gross_total, "Platform fee cannot exceed the invoice total.")
             else:
                 check(
                     inv.currency == inv.client.currency,

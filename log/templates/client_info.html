@@ -10,7 +10,7 @@
 <div class="grid" style="margin-top:16px">
 <label>Bill to{{form.bill_to}}</label><label>Tax %{{form.default_tax}}</label>
 <label>Discount{{form.default_discount}}</label><label>Fee charged to client{{form.default_client_fee}}</label>
-<label>Platform fee · internal{{form.default_platform_fee}}</label><label>Invoice notes{{form.default_notes}}</label>
+<label>Platform fee · deducted from invoice{{form.default_platform_fee}}</label><label>Invoice notes{{form.default_notes}}</label>
 </div><small>Discounts and fees are fixed amounts in the selected billing currency. Review them if you change currency.</small></section>
 <section><h2>Billing settings</h2>
 {% if client.method == "Flat fee" %}<p id="hourly-warning" hidden>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}

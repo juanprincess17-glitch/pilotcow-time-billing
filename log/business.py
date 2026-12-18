@@ -54,9 +54,9 @@ def linked_payment(source):
                     category="Salaries Expense",currency="PHP",amount=value,php=value)
     else:
         data = dict(kind="Income",title=f"{source.client} · {source.number}",
-                    category="Client payments",currency=source.currency,amount=source.total,
-                    commission=source.total_deductions,fee=source.bank_fee_php,
-                    php=source.net_receipt if source.currency=="PHP" else None)
+                    category="Client payments",currency=source.currency,amount=source.gross_total,
+                    commission=source.payout_fees,fee=source.bank_fee_php,
+                    php=source.gross_total-source.payout_fees if source.currency=="PHP" else None)
     record, _ = CashEntry.objects.get_or_create(**key,void=False,defaults=dict(
         day=source.paid_at.astimezone(MANILA).date(), **data))
     return record
@@ -157,6 +157,17 @@ class PlanForm(forms.ModelForm):
         return data
 
 
+def converted_fee(form,data,inv):
+    fee=data.get("fee") or Decimal(0)
+    if not fee or inv.currency=="PHP":
+        return fee
+    rate=data.get("fee_rate")
+    if not rate:
+        form.add_error("fee_rate","Enter the confirmed PHP rate to convert the bank fee.")
+        return Decimal(0)
+    return money(fee/rate,inv.currency)
+
+
 class PayoutForm(forms.Form):
     version = forms.CharField(widget=forms.HiddenInput)
     labels = {"platform":"Platform fee", "withdrawal":"Withdrawal fee", "other":"Other deductions"}
@@ -164,7 +175,7 @@ class PayoutForm(forms.Form):
     def __init__(self, invoice, entry, data):
         super().__init__(data)
         self.invoice, self.entry = invoice, entry
-        self.gross = invoice.total
+        self.gross = invoice.gross_total
         self.token = f"{invoice.revision}-{entry.pk if entry else 0}-{entry.revision if entry else 0}"
         self.initial["version"] = self.token
         for key,label in self.labels.items():
@@ -182,7 +193,10 @@ class PayoutForm(forms.Form):
                 self.fields["php"]=forms.DecimalField(label="Actual PHP received after deductions, before bank fee",
                     min_value=0,decimal_places=2,max_digits=16,initial=entry.php,required=False)
 
-        self.fields["fee"]=forms.DecimalField(label="Separate bank fee (PHP)",
+        if invoice.currency!="PHP":
+            self.fields["fee_rate"]=forms.DecimalField(label=f"Bank fee conversion · PHP per {invoice.currency}",
+                initial=invoice.bank_fee_rate,required=False,min_value=Decimal("0.00000001"),max_digits=20,decimal_places=8)
+        self.fields["fee"]=forms.DecimalField(label="Bank fee (PHP)",
             initial=entry.fee if entry else invoice.bank_fee_php,required=False,
             min_value=0,decimal_places=2,max_digits=16)
 
@@ -202,7 +216,8 @@ class PayoutForm(forms.Form):
                 self.add_error(key,"Check the currency precision or percentage.")
             self.details[key]=dict(value=str(value),unit=unit,amount=str(amount))
             self.total+=amount
-        if self.total>=self.gross:
+        bank=converted_fee(self,d,self.invoice)
+        if self.total+bank>=self.gross:
             raise forms.ValidationError("Deductions must leave a positive payout.")
         if d.get("php")==0:
             self.add_error("php","Enter a positive payout or leave blank until confirmed.")
@@ -212,11 +227,12 @@ class PayoutForm(forms.Form):
         inv,row=self.invoice,self.entry
         inv.deductions=self.details
         inv.revision+=1
+        inv.bank_fee_rate=self.cleaned_data.get("fee_rate")
         inv.bank_fee_php=self.cleaned_data["fee"]
-        inv.save(update_fields=["deductions","revision","bank_fee_php"])
+        inv.save(update_fields=["deductions","revision","bank_fee_php","bank_fee_rate"])
         if row:
             row.commission=self.total
-            row.php=inv.net_receipt if inv.currency=="PHP" else self.cleaned_data["php"]
+            row.php=inv.gross_total-inv.payout_fees if inv.currency=="PHP" else self.cleaned_data["php"]
             row.account=self.cleaned_data["account"]
             row.fee=self.cleaned_data["fee"]
             row.revision+=1
@@ -254,7 +270,10 @@ class PaymentForm(forms.ModelForm):
             for name in ("title","category","currency","amount"):
                 self.fields[name].disabled=True
         if row.invoice_id:
-            self.fields["php"].label="PHP received after invoice deductions"
+            self.fields["php"].label="PHP received before bank fee"
+            if row.currency!="PHP":
+                self.fields["fee_rate"]=forms.DecimalField(label=f"Bank fee conversion · PHP per {row.currency}",
+                    initial=row.invoice.bank_fee_rate,required=False,min_value=Decimal("0.00000001"),max_digits=20,decimal_places=8)
         if row.payroll_id or (row.invoice_id and row.currency=="PHP"):
             self.fields["php"].disabled=True
         self.fields["php"].required=False
@@ -270,8 +289,12 @@ class PaymentForm(forms.ModelForm):
         amount=d.get("amount")
         if amount is None:
             return d
+        if row.subscription_id and day and day.replace(day=1)!=row.renewal.replace(day=1):
+            self.add_error("day","Use a payment date in the renewal month.")
         if amount<=0 or money(amount,d.get("currency"))!=amount:
             self.add_error("amount","Use a positive amount with valid currency precision.")
+        if row.invoice_id and converted_fee(self,d,row.invoice)+row.commission>=amount:
+            self.add_error("fee","Deductions must leave a positive payout.")
         if d.get("fee",0)<0:
             self.add_error("fee","Enter zero or a positive fee.")
         if row.kind=="Transfer":
@@ -388,7 +411,7 @@ def forms_for(r,kind,pk,first,today):
                     raise Http404
                 obj=CashEntry(kind="Expense",title=sub.vendor,category="Software subscriptions",
                               amount=sub.amount,currency=sub.currency,account=sub.account,
-                              subscription=sub,renewal=due,day=min(due,today))
+                              subscription=sub,renewal=due,day=due)
         form=PaymentForm(data,instance=obj)
         if "destination" in form.fields:
             form.fields["destination"].queryset=BankAccount.objects.filter(Q(archived=False)|Q(pk=obj.destination_id))
@@ -523,7 +546,7 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
             obj.save()
             if isinstance(obj,CashEntry):
                 if obj.invoice_id:
-                    Invoice.objects.filter(pk=obj.invoice_id).update(bank_fee_php=obj.fee)
+                    Invoice.objects.filter(pk=obj.invoice_id).update(bank_fee_php=obj.fee,bank_fee_rate=form.cleaned_data.get("fee_rate"))
                 attach(r,month,entry=obj)
             audit(u,f"{'Edited' if pk else 'Added'} {kind} #{obj.pk} · {getattr(obj,'title',obj)} · {', '.join(form.changed_data)}")
             messages.success(r,"Saved.")
@@ -565,12 +588,12 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     accounts=BankAccount.objects.order_by("archived","name")
     for bank in accounts:
         bank.files=bank.financefile_set.defer("encrypted").filter(month=month)
-    plans=Subscription.objects.select_related("account").order_by("vendor")
+    plans=Subscription.objects.filter(starts__lt=nxt).select_related("account").order_by("vendor")
     posted=set(CashEntry.objects.filter(void=False,subscription__isnull=False).values_list("subscription_id","renewal"))
     upcoming=[]
     for plan in plans:
-        for due in occurrences(plan,max(nxt-timedelta(days=1),today+timedelta(days=30))):
-            if (plan.pk,due) not in posted and (first<=due<nxt or first==today.replace(day=1) and due<=today+timedelta(days=30)):
+        for due in occurrences(plan,nxt-timedelta(days=1)):
+            if (plan.pk,due) not in posted and first<=due<nxt:
                 upcoming.append((due,plan))
     upcoming.sort(key=lambda pair:pair[0])
     if page in ("Finance","Expenses"):
@@ -605,6 +628,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
                 peso["missing"]+=1
                 continue
             invoice.peso_amount=money(invoice.total*factor,"PHP")
+            if invoice.bank_fee_php and invoice.currency!="PHP" and not invoice.bank_fee_rate:
+                invoice.peso_amount-=invoice.bank_fee_php
+                invoice.needs_fee_rate=True
             peso["count"]+=1
             peso["due"]+=invoice.peso_amount
     changes=FinanceChange.objects.select_related("actor").order_by("-pk")[:50]

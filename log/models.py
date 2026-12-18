@@ -137,18 +137,29 @@ class Invoice(m.Model):
     client_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
     platform_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
 
+    bank_fee_rate = m.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
     bank_fee_php = m.DecimalField(max_digits=16, decimal_places=2, default=0)
     deductions = m.JSONField(default=dict, blank=True)
 
     @property
-    def total_deductions(self):
+    def payout_fees(self):
         if self.deductions:
             return sum(Decimal(item["amount"]) for item in self.deductions.values())
         return self.platform_fee
 
     @property
+    def converted_bank_fee(self):
+        if self.currency=="PHP":
+            return self.bank_fee_php
+        return money(self.bank_fee_php/self.bank_fee_rate,self.currency) if self.bank_fee_rate else Decimal(0)
+
+    @property
+    def total_deductions(self):
+        return self.payout_fees+self.converted_bank_fee
+
+    @property
     def net_receipt(self):
-        return money(self.total - self.total_deductions, self.currency)
+        return self.total
 
     @property
     def taxable(self):
@@ -188,8 +199,12 @@ class Invoice(m.Model):
         return money(self.taxable * self.tax / 100, self.currency)
 
     @property
-    def total(self):
+    def gross_total(self):
         return self.taxable + self.taxes
+
+    @property
+    def total(self):
+        return money(self.gross_total - self.total_deductions, self.currency)
 
 
 class Line(m.Model):

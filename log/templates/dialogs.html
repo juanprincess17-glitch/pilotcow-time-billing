@@ -1,6 +1,19 @@
 <dialog id="document" aria-label="PDF preview">
 <div class="flex toolbar"><h2>{% if inv %}Invoice{% else %}Worksheet{% endif %} preview</h2><button class="outline" type="button" onclick="this.closest('dialog').close()">Close</button></div>
-<div class="paper"><img id="page-image" alt="Document page"><p role="status"></p></div>
+<div class="paper">
+{% if inv and finance_access %}{% if inv.total_deductions or inv.bank_fee_php %}
+<div style="background:#faf6ff;padding:14px 18px;border-radius:12px;margin-bottom:12px;font-variant-numeric:tabular-nums">
+<div class="flex" style="flex-wrap:wrap;gap:8px"><b>Private payout summary</b><small>Client PDF shows combined deductions</small></div>
+<div class="flex" style="flex-wrap:wrap;gap:10px;margin-top:10px">
+<span>Before deductions <b>{{inv.currency}} {{inv.gross_total}}</b></span>
+{% if inv.deductions %}{% for key,item in inv.deductions.items %}{% if item.amount|floatformat:"-4u" != "0" %}
+<span>{% if key == "platform" %}Platform fee{% elif key == "withdrawal" %}Withdrawal fee{% else %}Other deductions{% endif %} <b>−{{inv.currency}} {{item.amount}}</b></span>
+{% endif %}{% endfor %}{% elif inv.platform_fee %}<span>Platform fee <b>−{{inv.currency}} {{inv.platform_fee|floatformat:"-4"}}</b></span>{% endif %}
+<strong style="color:#00755d">Net payout {{inv.currency}} {{inv.net_receipt}}</strong></div>
+{% if inv.bank_fee_php %}<small>Bank fee · ₱{{inv.bank_fee_php}}{% if inv.converted_bank_fee %} included{% else %} · Confirm conversion in Edit payment details{% endif %}</small>{% endif %}
+</div>
+{% endif %}{% endif %}
+<img id="page-image" alt="Document page"><p role="status"></p></div>
 <div class="flex toolbar"><div class="actions"><button class="outline" id="prior" aria-label="Previous page">‹</button><span id="counter"></span><button class="outline" id="following" aria-label="Next page">›</button></div><div class="actions"><a class="outline" id="download">Download PDF</a>{% if page != "Review" %}<button class="send">Send</button>{% endif %}</div></div>
 </dialog>
 {% if page != "Review" %}<dialog id="email" aria-label="Send PDF"><h2>Send {% if inv %}invoice{% else %}worksheet{% endif %}</h2>

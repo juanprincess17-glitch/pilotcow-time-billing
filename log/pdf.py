@@ -176,6 +176,7 @@ def invoice(i, inline):
                     *([("Discount", money(-i.discount, i.currency), 10)] if i.discount else []),
                     *([("Additional fee", money(i.client_fee, i.currency), 10)] if i.client_fee else []),
                     (f"Tax ({i.tax}%)", i.taxes, 10),
+                    *([("Deductions", money(-i.total_deductions, i.currency), 10)] if i.total_deductions else []),
                     ("Total", i.total, 14),
                 ]
             ],

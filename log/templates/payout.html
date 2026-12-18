@@ -2,8 +2,8 @@
 <div class="flex"><h1>Edit payment details</h1><a href="{{back}}">Back to invoice →</a></div>
 <section style="max-width:850px;margin:20px auto">
 <div class="flex"><h2>{{inv.client}} · #{{inv.number}}</h2><span class="pill {{inv.state}}">{{inv.state}}</span></div>
-<p class="flex">Invoice total <b>{{inv.currency}} {{form.gross}}</b></p>
-<p>These deductions are private. The client's PDF stays unchanged. {% if not entry %}Finance will record them when you mark this invoice paid.{% else %}Enter each charge once. Omit any withdrawal fee already recorded under Transfers.{% endif %}</p>
+<p class="flex">Before deductions <b>{{inv.currency}} {{form.gross}}</b></p>
+<p>These deductions reduce the invoice total and appear as one line on the client PDF. For a PHP bank fee, confirm the conversion rate if the invoice uses another currency. {% if not entry %}Finance will record them when you mark this invoice paid.{% else %}Enter each charge once. Omit any withdrawal fee already recorded under Transfers.{% endif %}</p>
 <form id="payout" method="post">{% csrf_token %}{{form.version}}{{form.non_field_errors}}
 <div class="grid">{% for f in form.visible_fields %}<div>{{f.label_tag}}{{f}}{{f.errors}}</div>{% endfor %}</div>
 <div class="flex" style="margin:20px 0;padding:18px;background:#f5effc;border-radius:14px"><b>Net payout</b><strong id="net" aria-live="polite">{{inv.currency}} {{inv.net_receipt}}</strong></div>
@@ -18,6 +18,9 @@
  const v=Number(e[key].value);
  left-=Math.round((e[key+'_unit'].value==='percent'?gross*v/100:v)*scale+1e-8);
  }
+ const fee=Number(e.fee.value),rate=e.fee_rate?Number(e.fee_rate.value):1;
+ if(fee&&!rate){document.querySelector('#net').textContent='Enter conversion rate';return}
+ if(fee)left-=Math.round(fee/rate*scale+1e-8);
  document.querySelector('#net').textContent=left>0?'{{inv.currency}} '+(left/scale).toFixed({{places}}):'Check deductions';
  }
  form.addEventListener('input',preview);preview();
