@@ -596,7 +596,7 @@ def change(r, month, clients):
                     "Update the draft currency before finalizing.",
                 )
                 check(inv.total > 0, "Save a positive amount before finalizing.")
-                inv.number = f"PC-{inv.issued.year}-{inv.pk:05}"
+                inv.number = Invoice.next_number()
             inv.save()
             return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
         else:

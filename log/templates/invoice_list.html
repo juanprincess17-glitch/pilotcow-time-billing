@@ -1,4 +1,4 @@
-<div class="invoice-list{% if page == 'Invoices' %} monthly-list{% endif %}"><div><b>Reference</b><b>Issue date</b><b>Status</b><b>Total</b>{% if page == "Invoices" %}<b>Payment</b>{% endif %}</div>
+<div class="invoice-list{% if page == 'Invoices' %} monthly-list{% endif %}"><div><b>Invoice number</b><b>Issue date</b><b>Status</b><b>Total</b>{% if page == "Invoices" %}<b>Payment</b>{% endif %}</div>
 {% for item in invoices %}<div class="bill-row"><a href="?page=Invoices&month={{item.month}}&invoice={{item.pk}}"><span>{{item.number|default:"Draft"}}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %}{% if page == "Invoices" %}<small>{{item.client}}</small>{% endif %}</span></a><span>{{item.issued|date:"M j, Y"}}</span><span class="pill {{item.state}}">{{item.state}}</span><b>{{item.currency}} {{item.total}}</b>
 {% if page == "Invoices" and item.number %}
 <form method="post">{% csrf_token %}

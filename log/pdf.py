@@ -149,7 +149,7 @@ def invoice(i, inline):
                 ],
                 [
                     p("INVOICE", 24),
-                    p(i.number or "Draft", 13),
+                    p(f"Invoice No. {i.number}" if i.number else "Draft", 13),
                     p("Issue date   " + str(i.issued)),
                 ],
             ],

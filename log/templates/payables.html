@@ -1,0 +1,24 @@
+{% if page == "Expenses" %}
+<div class="tiles pair">
+<section class="ap">Accounts payable<b>₱{{ap.total|floatformat:"2g"}}</b><small>{% if ap.current %}Unpaid salaries and renewals through the next 30 days{% else %}Open items for {{first|date:"F Y"}}{% endif %}{% if ap.missing %} · Incomplete{% endif %}{% if ap.samples %} · Sample rates{% endif %}</small></section>
+<section>Expenses paid<b>₱{{summary.spent|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Includes payroll and fees</small></section>
+</div>
+{% endif %}
+<section><details class="obligations" {% if page == "Expenses" %}open{% endif %}>
+<summary><b class="grow">{% if page == "Finance" %}Accounts payable · incl. expected{% else %}Unpaid salaries & subscriptions{% endif %}</b>
+{% if page == "Finance" %}<b>₱{{ap.total|floatformat:"2g"}}</b>{% if ap.missing %}Incomplete{% endif %}{% if ap.samples %}Estimated{% endif %}{% endif %}</summary>
+{% if ap.missing %}<p class="hint">{{ap.missing}} item{{ap.missing|pluralize}} excluded until missing rates are set.</p>{% endif %}
+<p class="flex"><b>Approved salaries</b><b>₱{{ap.salary_total|floatformat:"2g"}}</b></p>
+{% for sheet,pay in ap.salaries %}
+<div class="line flex"><div class="grow">{{sheet.owner.get_full_name|default:sheet.owner.username}}<small>{{sheet.period}}{% if sheet.expected_salary %} · Expected {{sheet.expected_salary|date:"M j, Y"}}{% endif %}</small></div>
+<b>{% if pay.ready %}₱{{pay.total|floatformat:"2g"}}{% else %}Set pay rates{% endif %}</b>
+<a class="outline mini" href="?page=Review&month={{sheet.month}}&show_sheet={{sheet.pk}}#salary-{{sheet.pk}}">Review pay →</a></div>
+{% empty %}<small>No approved salaries awaiting payment.</small>{% endfor %}
+<p class="flex"><b>Subscriptions</b><span>Due ₱{{ap.due|floatformat:"2g"}} · Upcoming ₱{{ap.future|floatformat:"2g"}}</span></p>
+{% for due,sub,value in ap.renewals %}
+<div class="line flex"><div class="grow">{{sub.vendor}}<small>{{due|date:"M j, Y"}} · {% if due < today %}Overdue{% elif due == today %}Due today{% else %}Expected{% endif %}</small></div>
+<div>{% if value != None %}<b>₱{{value|floatformat:"2g"}}</b>{% else %}Rate needed{% endif %}{% if sub.currency != "PHP" %}<small><a href="?page=Clients&month={{due|date:'Y-m'}}#rates">{{sub.currency}} {{sub.amount|floatformat:"-4"}} · Rates ↗</a></small>{% endif %}</div>
+<a class="outline mini" href="?page=Ledger&month={{month}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></div>
+{% empty %}<small>No renewals pending.</small>{% endfor %}
+{% if ap.samples %}<small>Estimates include sample exchange rates. Use Rates to update them.</small>{% endif %}
+</details></section>

@@ -1,0 +1,12 @@
+<section id="statement" style="font-variant-numeric:tabular-nums">
+<div class="flex"><h2>Income statement · {{first|date:"F Y"}}</h2><span class="pill">PHP · Cash basis</span></div>
+{% if summary.missing %}<p class="hint">Incomplete · {{summary.missing}} payment{{summary.missing|pluralize}} awaiting PHP conversion this month. Confirmed bank fees are included.</p>{% endif %}
+<h3>Revenue received</h3>
+{% for label,value in summary.revenue %}<div class="flex line">{{label}}<span>₱{{value|floatformat:"2g"}}</span></div>{% endfor %}
+<div class="flex line"><b>Total revenue</b><b class="plus">₱{{summary.income|floatformat:"2g"}}</b></div>
+<h3>Less expenses paid</h3>
+{% for label,value,pct in summary.parts %}<div class="flex line">{{label}}<span>₱{{value}}</span></div>{% endfor %}
+<div class="flex line"><b>Total expenses</b><b class="minus">₱{{summary.spent|floatformat:"2g"}}</b></div>
+<div class="flex hero" style="padding:18px;border-radius:14px;font-size:20px"><b>{% if summary.net < 0 %}Net loss{% else %}Net income{% endif %}</b><b>₱{{summary.net|floatformat:"2g"}}</b></div>
+<small style="margin-top:14px">Based on payment dates. Excludes unpaid balances and transfers between your accounts.</small>
+</section>

@@ -18,13 +18,13 @@ from django.utils import timezone
 
 from .activity import MANILA
 from .finance import cipher, payroll
-from .models import (BankAccount, CashEntry, FinanceChange, FinanceFile, Invoice,
+from .models import (BankAccount, ChartAccount, CashEntry, FinanceChange, FinanceFile, Invoice,
                      Sheet, Subscription, money)
 
 LINKS = [
-    ("Finance","Overview","chart"), ("Ledger","Income & expenses","bill"),
+    ("Finance","Overview","chart"), ("Income","Income","bill"), ("Expenses","Expenses","bill"), ("Ledger","All transactions","cal"),
     ("Renewals","Subscriptions","cal"), ("Banks","Banks & transfers","Clients"),
-    ("Reports","Reports","Invoices"),
+    ("Accounts","Chart of accounts","bill"), ("Reports","Reports","Invoices"),
 ]
 PAGES = {v[0] for v in LINKS}
 
@@ -51,11 +51,11 @@ def linked_payment(source):
     if salary:
         value = Decimal(source.paid_summary["total"])
         data = dict(kind="Expense", title=f"{source.owner.get_full_name()} · {source.month}",
-                    category="Employee payroll",currency="PHP",amount=value,php=value)
+                    category="Salaries Expense",currency="PHP",amount=value,php=value)
     else:
         data = dict(kind="Income",title=f"{source.client} · {source.number}",
                     category="Client payments",currency=source.currency,amount=source.total,
-                    commission=source.platform_fee,
+                    commission=source.total_deductions,fee=source.bank_fee_php,
                     php=source.net_receipt if source.currency=="PHP" else None)
     record, _ = CashEntry.objects.get_or_create(**key,void=False,defaults=dict(
         day=source.paid_at.astimezone(MANILA).date(), **data))
@@ -67,6 +67,64 @@ def import_paid():
         ids = CashEntry.objects.filter(void=False, **{field+"__isnull":False}).values(field)
         for row in model.objects.filter(paid_at__isnull=False).exclude(pk__in=ids):
             linked_payment(row)
+
+
+def prepare_chart():
+    # Initialize after restore too, including older backups with free-text categories.
+    if ChartAccount.objects.exists():
+        return
+    CashEntry.objects.filter(payroll__isnull=False,category="Employee payroll").update(category="Salaries Expense")
+    defaults = [
+        ("1000","Asset","Cash and bank accounts"),
+        ("2000","Liability","Credit cards payable"),
+        ("3000","Equity","Owner capital"),
+        ("4000","Income","Client payments"),
+        ("4900","Income","Other income"),
+        ("5000","Expense","Salaries Expense"),
+        ("5100","Expense","Software subscriptions"),
+        ("5200","Expense","Bank & transfer fees"),
+        ("5300","Expense","Platform fees"),
+        ("5400","Expense","Internet and utilities"),
+        ("5500","Expense","Marketing"),
+        ("5900","Expense","Other expenses"),
+        ("9000","Transfer","Bank transfer"),
+    ]
+    known = set()
+    accounts = []
+    for code,kind,name in defaults:
+        known.add((kind,name))
+        accounts.append(ChartAccount(code=code,name=name,kind=kind,
+            automatic=code in {"4000","5000","5100","5200","5300","9000"}))
+    for kind,name in CashEntry.objects.values_list("kind","category").distinct().order_by("kind","category"):
+        if name and (kind,name) not in known:
+            accounts.append(ChartAccount(code=f"L{len(accounts):04}",kind=kind,name=name))
+    ChartAccount.objects.bulk_create(accounts)
+
+
+class ChartForm(forms.ModelForm):
+    class Meta:
+        model=ChartAccount
+        fields=["code","name","kind","archived"]
+        labels={"code":"Account code","name":"Account name","kind":"Account type"}
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        obj=self.instance
+        self.original=obj.name
+        if obj.pk and (obj.automatic or CashEntry.objects.filter(kind=obj.kind,category=obj.name).exists()):
+            self.fields["kind"].disabled=True
+        if obj.automatic:
+            self.fields["name"].disabled=self.fields["archived"].disabled=True
+
+    def clean_code(self):
+        return self.cleaned_data["code"].upper()
+
+    def clean(self):
+        data=super().clean()
+        if ChartAccount.objects.exclude(pk=self.instance.pk).filter(
+                kind=data.get("kind"),name__iexact=data.get("name")).exists():
+            self.add_error("name","This account name is already in use for this type.")
+        return data
 
 
 class BankForm(forms.ModelForm):
@@ -99,6 +157,72 @@ class PlanForm(forms.ModelForm):
         return data
 
 
+class PayoutForm(forms.Form):
+    version = forms.CharField(widget=forms.HiddenInput)
+    labels = {"platform":"Platform fee", "withdrawal":"Withdrawal fee", "other":"Other deductions"}
+
+    def __init__(self, invoice, entry, data):
+        super().__init__(data)
+        self.invoice, self.entry = invoice, entry
+        self.gross = invoice.total
+        self.token = f"{invoice.revision}-{entry.pk if entry else 0}-{entry.revision if entry else 0}"
+        self.initial["version"] = self.token
+        for key,label in self.labels.items():
+            old=invoice.deductions.get(key,{})
+            self.fields[key]=forms.DecimalField(label=label,min_value=0,max_digits=16,decimal_places=4,
+                initial=old.get("value",invoice.platform_fee if key=="platform" else 0))
+            self.fields[key+"_unit"]=forms.ChoiceField(label=label+" type",
+                choices=[("fixed","Fixed · "+invoice.currency),("percent","% of invoice total")],
+                initial=old.get("unit","fixed"))
+        if entry:
+            self.fields["account"]=forms.ModelChoiceField(BankAccount.objects.filter(
+                Q(archived=False)|Q(pk=entry.account_id)),required=False,initial=entry.account_id)
+
+            if invoice.currency!="PHP":
+                self.fields["php"]=forms.DecimalField(label="Actual PHP received after deductions, before bank fee",
+                    min_value=0,decimal_places=2,max_digits=16,initial=entry.php,required=False)
+
+        self.fields["fee"]=forms.DecimalField(label="Separate bank fee (PHP)",
+            initial=entry.fee if entry else invoice.bank_fee_php,required=False,
+            min_value=0,decimal_places=2,max_digits=16)
+
+    def clean(self):
+        d=super().clean()
+        d["fee"]=d.get("fee") or Decimal(0)
+        if d.get("version")!=self.token:
+            raise forms.ValidationError("Payment changed. Reload before saving.")
+        if self.errors:
+            return d
+        self.details={}
+        self.total=Decimal(0)
+        for key in self.labels:
+            value,unit=d[key],d[key+"_unit"]
+            amount=money(self.gross*value/100 if unit=="percent" else value,self.invoice.currency)
+            if (unit=="fixed" and value!=amount) or (unit=="percent" and value>100):
+                self.add_error(key,"Check the currency precision or percentage.")
+            self.details[key]=dict(value=str(value),unit=unit,amount=str(amount))
+            self.total+=amount
+        if self.total>=self.gross:
+            raise forms.ValidationError("Deductions must leave a positive payout.")
+        if d.get("php")==0:
+            self.add_error("php","Enter a positive payout or leave blank until confirmed.")
+        return d
+
+    def save(self):
+        inv,row=self.invoice,self.entry
+        inv.deductions=self.details
+        inv.revision+=1
+        inv.bank_fee_php=self.cleaned_data["fee"]
+        inv.save(update_fields=["deductions","revision","bank_fee_php"])
+        if row:
+            row.commission=self.total
+            row.php=inv.net_receipt if inv.currency=="PHP" else self.cleaned_data["php"]
+            row.account=self.cleaned_data["account"]
+            row.fee=self.cleaned_data["fee"]
+            row.revision+=1
+            row.save()
+
+
 class PaymentForm(forms.ModelForm):
     revision = forms.IntegerField(widget=forms.HiddenInput)
     class Meta:
@@ -113,6 +237,9 @@ class PaymentForm(forms.ModelForm):
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         row = self.instance
+        options=ChartAccount.objects.filter(kind=row.kind).filter(Q(archived=False)|Q(name=row.category))
+        self.fields["category"]=forms.ChoiceField(choices=[("","Select a category")]+[
+            (item.name,f"{item.code} · {item.name}") for item in options])
         self.initial["revision"] = row.revision
         self.fields["kind"].disabled=True
         if row.kind!="Transfer":
@@ -127,7 +254,7 @@ class PaymentForm(forms.ModelForm):
             for name in ("title","category","currency","amount"):
                 self.fields[name].disabled=True
         if row.invoice_id:
-            self.fields["php"].label="PHP received after platform fee"
+            self.fields["php"].label="PHP received after invoice deductions"
         if row.payroll_id or (row.invoice_id and row.currency=="PHP"):
             self.fields["php"].disabled=True
         self.fields["php"].required=False
@@ -183,22 +310,27 @@ def fmt(value):
 
 def cash_summary(rows):
     income=Decimal(0)
+    revenue=defaultdict(Decimal)
     costs=defaultdict(Decimal)
     missing=0
     for row in rows:
         if row.php is None:
+            costs["Bank & transfer fees"]+=row.bank_fee
             missing+=1
             continue
         if row.kind=="Income":
-            income+=row.php+row.platform_php
-            costs["Platform fees"]+=row.platform_php
+            revenue[row.category]+=row.php
+            for label,value in row.fee_parts.items():
+                revenue[row.category]+=value
+                costs[label]+=value
         elif row.kind=="Expense":
             costs[row.category]+=row.php
         costs["Bank & transfer fees"]+=row.bank_fee
+    income=sum(revenue.values(),Decimal(0))
     spent=sum(costs.values(),Decimal(0))
     parts=[(k,fmt(v),round(100*v/spent,2)) for k,v in sorted(
         costs.items(),key=lambda pair:-pair[1]) if v]
-    return dict(income=income,spent=spent,net=income-spent,parts=parts,missing=missing)
+    return dict(income=income,spent=spent,net=income-spent,revenue=sorted(revenue.items()),parts=parts,missing=missing)
 
 
 def download_csv(rows,month):
@@ -207,13 +339,13 @@ def download_csv(rows,month):
     response.write("\ufeff")
     writer=csv.writer(response)
     writer.writerow(["Date","Type","Description","Category","Account","Currency","Amount",
-                     "PHP amount","Bank fee PHP","Platform fee PHP","Net impact PHP"])
+                     "PHP amount","Bank fee PHP","Platform fee PHP","Withdrawal fee PHP","Other deductions PHP","Net impact PHP"])
     def safe(value):
         text=str(value or "")
         return "'"+text if text.lstrip().startswith(("=","+","-","@")) else text
     for e in rows:
         writer.writerow([e.day,e.kind,safe(e.title),safe(e.category),safe(e.account),e.currency,
-                         e.amount,e.php,e.bank_fee,e.platform_php if e.php is not None else "",e.impact])
+                         e.amount,e.php,e.bank_fee,*(e.fee_parts.get(label,0) if e.php is not None else "" for label in ("Platform fees","Withdrawal fees","Other deductions")),e.impact])
     return response
 
 
@@ -232,6 +364,8 @@ def attach(r,month,entry=None,account=None):
 
 def forms_for(r,kind,pk,first,today):
     data=r.POST if r.method=="POST" else None
+    if kind=="account":
+        return ChartForm(data,instance=get(ChartAccount,pk=pk) if pk else ChartAccount())
     if kind=="bank":
         obj=get(BankAccount,pk=pk) if pk else BankAccount()
         return BankForm(data,instance=obj)
@@ -262,6 +396,51 @@ def forms_for(r,kind,pk,first,today):
     return form
 
 
+def payables(upcoming, first, today):
+    from .overview import SAMPLES, ExchangeRate
+    current = first == today.replace(day=1)
+    sheets = Sheet.objects.filter(status="Approved", paid_at=None, owner__is_staff=False)
+    if not current:
+        sheets = sheets.filter(month=first.strftime("%Y-%m"))
+    salaries = []
+    salary_total = Decimal(0)
+    missing = 0
+    for sheet in sheets.select_related("owner").prefetch_related("entry_set").order_by("month","owner__first_name"):
+        pay = payroll(sheet)
+        salaries.append((sheet,pay))
+        if pay["ready"]:
+            salary_total += Decimal(pay["total"])
+        else:
+            missing += 1
+    rates = {(r.month,r.currency):r.units for r in ExchangeRate.objects.all()}
+    samples = False
+    due_total = future_total = Decimal(0)
+    renewals = []
+    for due,plan in upcoming:
+        period = due.strftime("%Y-%m")
+        amount = plan.amount
+        if plan.currency != "PHP":
+            def units(currency):
+                nonlocal samples
+                if currency == "USD":
+                    return Decimal(1)
+                if (period,currency) not in rates and currency in SAMPLES:
+                    samples = True
+                return rates.get((period,currency),SAMPLES.get(currency))
+            src = units(plan.currency)
+            amount = money(plan.amount*units("PHP")/src,"PHP") if src else None
+        renewals.append((due,plan,amount))
+        if amount is None:
+            missing += 1
+        elif due <= today:
+            due_total += amount
+        else:
+            future_total += amount
+    return dict(current=current,salaries=salaries,salary_total=salary_total,renewals=renewals,
+                due=due_total,future=future_total,total=salary_total+due_total+future_total,
+                missing=missing,samples=samples)
+
+
 @transaction.atomic
 def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     u=r.user
@@ -278,9 +457,32 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         response["X-Content-Type-Options"]="nosniff"
         return response
     import_paid()
+    prepare_chart()
     base=f"/?page={page}&month={month}"
+    if page=="Expenses" and "documents" in q and r.method=="GET":
+        from . import expense_docs
+        if "preview" in q:
+            return expense_docs.preview(q["preview"])
+        if "zip" in q:
+            return expense_docs.monthly_zip(first)
+        library=expense_docs.library(q,first)
+        month_has_files=FinanceFile.objects.filter(entry__kind="Expense",entry__void=False,entry__day__gte=first,entry__day__lt=nxt).exists()
+        page_title="Expense documents"
+        return render(r,"expense_documents.html",locals())
+    if "payout" in q:
+        inv=get(Invoice,pk=q["payout"],number__isnull=False)
+        entry=get(CashEntry,invoice=inv,void=False) if inv.paid_at else None
+        form=PayoutForm(inv,entry,r.POST if r.method=="POST" else None)
+        back=f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
+        places=max(0,-money(0,inv.currency).as_tuple().exponent)
+        if r.method=="POST" and form.is_valid():
+            form.save()
+            audit(u,f"Edited payment details for invoice {inv.number}")
+            messages.success(r,"Payment details saved.")
+            return redirect(back)
+        return render(r,"payout.html",locals())
     kind=q.get("add")
-    if kind and kind not in ("bank","plan","Income","Expense","Transfer"):
+    if kind and kind not in ("account","bank","plan","Income","Expense","Transfer"):
         raise Http404
     pk=q.get("record")
     if pk and not pk.isdecimal():
@@ -314,14 +516,23 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
                 obj.revision+=1
                 month=obj.day.strftime("%Y-%m")
                 base=f"/?page=Ledger&month={month}"
+            if isinstance(form,ChartForm) and pk and form.original!=obj.name:
+                from django.db.models import F
+                CashEntry.objects.filter(kind=obj.kind,category=form.original).update(
+                    category=obj.name,revision=F("revision")+1)
             obj.save()
             if isinstance(obj,CashEntry):
+                if obj.invoice_id:
+                    Invoice.objects.filter(pk=obj.invoice_id).update(bank_fee_php=obj.fee)
                 attach(r,month,entry=obj)
             audit(u,f"{'Edited' if pk else 'Added'} {kind} #{obj.pk} · {getattr(obj,'title',obj)} · {', '.join(form.changed_data)}")
             messages.success(r,"Saved.")
             return redirect(base)
         return render(r,"business.html",locals())
 
+    if page=="Accounts":
+        chart=ChartAccount.objects.all()
+        return render(r,"business.html",locals())
     periods=int(q.get("range","6")) if q.get("range") in ("3","6","12") else 6
     start=month_shift(first,1-periods)
     ledger=CashEntry.objects.filter(void=False).select_related("account","destination","invoice","payroll").prefetch_related(Prefetch("financefile_set",queryset=FinanceFile.objects.defer("encrypted"))).order_by("-day","-pk")
@@ -362,8 +573,40 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
             if (plan.pk,due) not in posted and (first<=due<nxt or first==today.replace(day=1) and due<=today+timedelta(days=30)):
                 upcoming.append((due,plan))
     upcoming.sort(key=lambda pair:pair[0])
-    invoices=Invoice.objects.filter(month=month,paid_at=None,number__isnull=False)
-    unpaid=[(s,payroll(s)) for s in Sheet.objects.filter(month=month,status="Approved",paid_at=None).select_related("owner")]
+    if page in ("Finance","Expenses"):
+        ap=payables(upcoming,first,today)
+    if page=="Expenses":
+        fees=[(e,e.bank_fee+sum(e.fee_parts.values())) for e in rows
+              if e.kind!="Expense" and (e.bank_fee or e.commission)]
+        rows=[e for e in rows if e.kind=="Expense"]
+    if page=="Income":
+        rows=[e for e in rows if e.kind=="Income"]
+    if page in ("Finance","Reports","Income"):
+        receivables=Invoice.objects.filter(paid_at=None,number__isnull=False).exclude(number="").select_related("client").prefetch_related("line_set").order_by("currency","-issued","-pk")
+        if q.get("scope")=="month":
+            receivables=receivables.filter(month=month)
+        from .overview import SAMPLES, ExchangeRate
+        rates={(r.month,r.currency):r.units for r in ExchangeRate.objects.all()}
+        rate_notes={}
+        peso=dict(due=Decimal(0),missing=0,count=0)
+        for invoice in receivables:
+            factor=Decimal(1)
+            if invoice.currency!="PHP":
+                units={}
+                for currency in ("PHP",invoice.currency):
+                    if currency=="USD":
+                        units[currency]=Decimal(1)
+                        continue
+                    key=(invoice.month,currency)
+                    units[currency]=rates.get(key,SAMPLES.get(currency))
+                    rate_notes[key]=(units[currency],key not in rates)
+                factor=units["PHP"]/units[invoice.currency] if units[invoice.currency] else None
+            if factor is None:
+                peso["missing"]+=1
+                continue
+            invoice.peso_amount=money(invoice.total*factor,"PHP")
+            peso["count"]+=1
+            peso["due"]+=invoice.peso_amount
     changes=FinanceChange.objects.select_related("actor").order_by("-pk")[:50]
     statements=FinanceFile.objects.defer("encrypted").filter(account__isnull=False,name__icontains=search).select_related("account") if search else []
     return render(r,"business.html",locals())

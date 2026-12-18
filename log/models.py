@@ -124,15 +124,31 @@ class Entry(m.Model):
 
 
 class Invoice(m.Model):
+    @classmethod
+    def next_number(cls):
+        # One sequence across clients and years. Ignore drafts and legacy PC references.
+        numbers = cls.objects.filter(number__regex=r"^[1-9][0-9]{5,}$").values_list("number", flat=True)
+        return str(max(map(int, numbers.iterator()), default=100000) + 1)
+
+
     billing_address = m.CharField(max_length=240, blank=True)
     company_owner = m.CharField(max_length=120, blank=True)
     discount = m.DecimalField(max_digits=14, decimal_places=4, default=0)
     client_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
     platform_fee = m.DecimalField(max_digits=14, decimal_places=4, default=0)
 
+    bank_fee_php = m.DecimalField(max_digits=16, decimal_places=2, default=0)
+    deductions = m.JSONField(default=dict, blank=True)
+
+    @property
+    def total_deductions(self):
+        if self.deductions:
+            return sum(Decimal(item["amount"]) for item in self.deductions.values())
+        return self.platform_fee
+
     @property
     def net_receipt(self):
-        return money(self.total - self.platform_fee, self.currency)
+        return money(self.total - self.total_deductions, self.currency)
 
     @property
     def taxable(self):
@@ -377,6 +393,24 @@ class CashEntry(m.Model):
         return money(self.commission*self.rate,"PHP") if self.rate else Decimal(0)
 
     @property
+    def fee_parts(self):
+        if self.invoice_id and self.invoice.deductions and self.rate:
+            return {label:money(Decimal(self.invoice.deductions[key]["amount"])*self.rate,"PHP")
+                    for key,label in [("platform","Platform fees"),("withdrawal","Withdrawal fees"),("other","Other deductions")]}
+        return {"Platform fees":self.platform_php}
+
+    @property
+    def invoice_fees(self):
+        if not self.invoice_id:
+            return {}
+        if self.php is not None:
+            return self.fee_parts
+        if self.invoice.deductions:
+            return {label:Decimal(self.invoice.deductions[key]["amount"])
+                    for key,label in [("platform","Platform fees"),("withdrawal","Withdrawal fees"),("other","Other deductions")]}
+        return {"Platform fees":self.commission}
+
+    @property
     def impact(self):
         if self.php is None:
             return None
@@ -397,3 +431,16 @@ class FinanceChange(m.Model):
     actor = m.ForeignKey(User, on_delete=m.PROTECT)
     time = m.DateTimeField(auto_now_add=True)
     detail = m.TextField()
+
+
+class ChartAccount(m.Model):
+    TYPES = [(v,v) for v in ("Asset","Liability","Equity","Income","Expense","Transfer")]
+    code = m.CharField(max_length=16, unique=True)
+    name = m.CharField(max_length=80)
+    kind = m.CharField(max_length=10, choices=TYPES)
+    archived = m.BooleanField(default=False)
+    automatic = m.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [m.UniqueConstraint(fields=["kind","name"],name="unique_chart_category")]
