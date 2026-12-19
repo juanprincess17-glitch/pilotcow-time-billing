@@ -16,7 +16,7 @@
 {% if client.method == "Flat fee" %}<p id="hourly-warning" hidden>Switching to hourly applies the new rate to eligible billable time, including earlier months. Months with a retainer draft or issued retainer stay excluded.</p>{% endif %}
 <div class="grid"><label>Billing method{{form.method}}</label><label>Currency{{form.currency}}</label><label data-hourly>Hourly rate{{form.rate}}</label><label data-hourly>Round up per entry (minutes, 0 = exact){{form.increment}}</label>
 <label id="flat-setting">Monthly flat fee (<span id="fee-code">{{form.currency.value}}</span>){{form.monthly_flat_fee}}
-<small>New drafts use this amount once per month, regardless of hours. Leave blank to enter it manually. Existing drafts keep their saved amounts.</small></label>
+<small>New drafts use this amount once per month, regardless of hours. Leave blank to enter it manually. Logged hours and existing invoices are preserved. For a month with an hourly draft, discard that draft before creating a flat-fee invoice. An issued invoice already covers its month.</small></label>
 <label>Monthly hour limit (optional){{form.hour_limit}}</label><label>{{form.limit_billable}} Count only billable time toward limit</label></div></section>
 <section class="assign"><h2>Assigned team</h2>{{form.members}}</section>
 </form>

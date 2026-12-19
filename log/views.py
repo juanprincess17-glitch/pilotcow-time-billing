@@ -457,9 +457,9 @@ def change(r, month, clients):
                 "Set a positive hourly rate.",
             )
             check(
-                not old or old == c.method or (old == "Flat fee" and c.method == "Hourly")
+                not old or old == c.method or {old, c.method} == {"Hourly", "Flat fee"}
                 or not c.entry_set.exists(),
-                "Billing method is locked once time is logged. Create a new client profile to switch methods.",
+                "Clients with logged time cannot switch to or from Internal billing.",
             )
             check(
                 c.hour_limit is None or c.hour_limit > 0,
@@ -526,10 +526,10 @@ def change(r, month, clients):
                     )
             else:
                 check(
-                    not Invoice.objects.filter(client=c, month=month, method=c.method)
+                    not Invoice.objects.filter(client=c, month=month)
                     .exclude(pk=inv.pk)
                     .exists(),
-                    "Retainer already exists this month.",
+                    "A draft or invoice already exists for this client and month. Review it before billing again.",
                 )
                 Line.objects.create(
                     invoice=inv, description=f"{month} · Monthly retainer", rate=c.retainer
@@ -1280,6 +1280,7 @@ def home(r):
                 )
                 create_available = bool(ready)
             else:
+                has_hourly = client_invoices.filter(method="Hourly").exists()
                 create_available = not client_invoices.exists()
         stats = [
             ("All time", total(entries)),
@@ -1307,7 +1308,7 @@ def home(r):
             available = list(eligible(c, month))
             if c.method == "Flat fee":
                 if not Invoice.objects.filter(
-                    month=month, client=c, method=c.method
+                    month=month, client=c
                 ).exists():
                     options.append((c, f"{c.retainer} monthly flat fee" if c.retainer else "Manual retainer"))
             elif available:
