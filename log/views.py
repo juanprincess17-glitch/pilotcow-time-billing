@@ -658,6 +658,8 @@ def home(r):
         nav.extend(business.PAGES)
         if q.get("page") in business.PAGES:
             today = business.localday()
+    from . import trainings
+    nav.extend(trainings.ADMIN if u.is_staff else ["Trainings"])
     nav.append("Profile")
     if page not in nav:
         raise PermissionDenied
@@ -671,9 +673,14 @@ def home(r):
             ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
                            ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
         ]
+        admin_groups.append(("Trainings", [(k,v,"Trainings") for k,v in trainings.ADMIN.items()]))
         if finance_access:
             admin_groups.append(("Business finance", business.LINKS))
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
+    if page in trainings.ADMIN:
+        return trainings.screen(r, page, nav, admin_groups if u.is_staff else None)
+    if page == "Dashboard" and not u.is_staff:
+        learning = trainings.pending(u)
     if u.is_staff and page in ("Dashboard", "Activity"):
         from .activity import snapshot, MANILA
         period = None

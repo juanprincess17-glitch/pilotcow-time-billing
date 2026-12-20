@@ -1,3 +1,4 @@
+{% if learning %}<section class="flex"><a href="/?page=Trainings"><b>My Trainings · {{learning|length}} pending</b></a><a href="/?page=Trainings&course={{learning.0.training_id}}">{{learning.0.training}} {% if learning.0.due %}· Due {{learning.0.due}}{% endif %} →</a></section>{% endif %}
 {% if finance_access and open_payouts %}
 <section><div class="flex"><h2>Expected payouts</h2><a href="?page=Income&month={{month}}#receivables">View all →</a></div>
 {% for bill in open_payouts|slice:":4" %}

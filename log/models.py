@@ -494,3 +494,74 @@ class ChartAccount(m.Model):
     class Meta:
         ordering = ["code"]
         constraints = [m.UniqueConstraint(fields=["kind","name"],name="unique_chart_category")]
+
+
+class TrainingCategory(m.Model):
+    name = m.CharField(max_length=90, unique=True)
+    color = m.CharField(max_length=7, default="#632780")
+    icon = m.CharField(max_length=5)
+    archived = m.BooleanField(default=False)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        ordering = ["name"]
+
+
+class Training(m.Model):
+    title = m.CharField(max_length=180)
+    description = m.TextField(blank=True)
+    category = m.ForeignKey(TrainingCategory, on_delete=m.PROTECT)
+    status = m.CharField(max_length=12, default="Draft")
+
+    def __str__(self):
+        return self.title
+
+    class Meta:
+        ordering = ["title", "id"]
+
+
+class Lesson(m.Model):
+    training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="lessons")
+    position = m.PositiveIntegerField(default=0)
+    title = m.CharField(max_length=180)
+    kind = m.CharField(max_length=12, choices=[(i,i) for i in ("Reading","MP4","YouTube","ClickUp")])
+    content = m.TextField(blank=True)
+    url = m.URLField(blank=True, max_length=2000)
+    minutes = m.PositiveIntegerField(null=True, blank=True)
+    links = m.TextField(blank=True)
+
+    class Meta:
+        ordering = ["position", "id"]
+
+
+class LessonFile(m.Model):
+    lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE, related_name="files")
+    role = m.CharField(max_length=12)
+    name = m.CharField(max_length=255)
+    size = m.PositiveIntegerField()
+
+
+class Enrollment(m.Model):
+    training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="enrollments")
+    user = m.ForeignKey(User, on_delete=m.CASCADE)
+    instructions = m.TextField(blank=True)
+    due = m.DateField(null=True, blank=True)
+
+    class Meta:
+        unique_together = ("training", "user")
+
+
+class LessonDone(m.Model):
+    lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE)
+    user = m.ForeignKey(User, on_delete=m.CASCADE)
+    finished = m.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("lesson", "user")
+
+
+class LessonChunk(m.Model):
+    asset = m.ForeignKey(LessonFile, on_delete=m.CASCADE)
+    encrypted = m.BinaryField()

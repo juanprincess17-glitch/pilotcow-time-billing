@@ -38,10 +38,10 @@ def snapshot(key, *, separate=False):
         raise ValueError("Stop all timers first.")
     def rows():
         for model in chain([User], models.Client._meta.app_config.get_models()):
-            if separate and model is models.FinanceFile:
+            if separate and model in (models.FinanceFile, models.LessonChunk):
                 continue
             for row in model.objects.all():
-                if isinstance(row, models.FinanceFile):
+                if isinstance(row, (models.FinanceFile, models.LessonChunk)):
                     row.encrypted = cipher().decrypt(bytes(row.encrypted))
                 if isinstance(row, models.Profile) and row.bank_data:
                     row.bank_data = cipher().decrypt(row.bank_data.encode()).decode()
@@ -55,11 +55,13 @@ def restore(key, data):
     if User.objects.exists() or models.Client.objects.exists():
         raise Http404
     raw = zlib.decompress(Fernet(key).decrypt(data))
+    if b"\"log.trainingcategory\"" in raw:
+        models.TrainingCategory.objects.all().delete()
     for obj in serializers.deserialize("json", raw):
         row = obj.object
         if isinstance(row, models.Profile) and row.bank_data:
             row.bank_data = cipher().encrypt(row.bank_data.encode()).decode()
-        if isinstance(row, models.FinanceFile):
+        if isinstance(row, (models.FinanceFile, models.LessonChunk)):
             row.encrypted = cipher().encrypt(bytes(row.encrypted))
         obj.save()
     from django.apps import apps
@@ -107,13 +109,14 @@ def setup(request):
 def archive(key):
     stream = tempfile.SpooledTemporaryFile(max_size=2**20)
     files = models.FinanceFile.objects.order_by("pk")
-    if not files.exists():
+    chunks = models.LessonChunk.objects.order_by("pk")
+    if not files.exists() and not chunks.exists():
         stream.write(snapshot(key))
     else:
         secret = Fernet.generate_key()
-        stream.write(b"PCF1\n"+Fernet(key).encrypt(secret+str(files.count()).encode())+b"\n")
+        stream.write(b"PCF1\n"+Fernet(key).encrypt(secret+str(files.count()+chunks.count()).encode())+b"\n")
         stream.write(snapshot(secret, separate=True)+b"\n")
-        for i, row in enumerate(files.iterator(chunk_size=1)):
+        for i, row in enumerate(chain(files.iterator(chunk_size=1), chunks.iterator(chunk_size=1))):
             row.encrypted = cipher().decrypt(bytes(row.encrypted))
             raw = serializers.serialize("json", [row]).encode()
             stream.write(Fernet(secret).encrypt(i.to_bytes(8,"big")+raw)+b"\n")
