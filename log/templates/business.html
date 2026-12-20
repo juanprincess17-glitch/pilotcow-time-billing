@@ -106,7 +106,7 @@
 {% if page == "Income" or page == "Finance" %}
 <div class="tiles{% if page == 'Income' %} pair{% endif %}"><section class="ar"><button type="button" id="ar-toggle" aria-expanded="false" aria-controls="receivables">
 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
-Accounts receivable<b>{% if peso.missing and not peso.count %}Rate needed{% else %}₱{{peso.due|floatformat:"2g"}}{% endif %}</b>
+Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}₱{{peso.due|floatformat:"2g"}}{% endif %}</b>
 <small>{% if q.scope == "month" %}{{first|date:"M Y"}}{% else %}All months{% endif %}{% if peso.missing %} · Incomplete{% elif rate_notes %} · Estimated{% endif %}</small></button></section>
 <section>Income received<b>₱{{summary.income|floatformat:"2g"}}</b><small>Before recorded platform fees</small></section>
 {% if page != "Income" %}<section>Expenses paid<b>₱{{summary.spent|floatformat:"2g"}}</b><small>Includes payroll and fees</small></section>
@@ -156,14 +156,14 @@ Accounts receivable<b>{% if peso.missing and not peso.count %}Rate needed{% else
 {% if page == 'Finance' %}<a href="?page=Ledger&month={{month}}">View all →</a>{% endif %}</div>
 {% if page == "Expenses" or page == "Income" %}
 <div class="controls">{% if page == "Income" %}<a class="outline selected" href="?page=Ledger&month={{month}}&add=Income">＋ Income</a>{% else %}<a class="outline selected" href="?page=Ledger&month={{month}}&add=Expense">＋ Expense</a><a class="outline" href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a>{% endif %}</div>
-{% for e,value in fees %}<div class="line flex"><a href="?page=Ledger&month={{month}}&add={{e.kind}}&record={{e.pk}}">{{e.title}}<small>{{e.day|date:"M j, Y"}} · Payment fees</small></a><b class="minus">−₱{{value|floatformat:"2g"}}{% if e.php == None %} · FX pending{% endif %}</b></div>{% endfor %}
+{% for e,value in fees %}<div class="line flex"><a href="?page=Ledger&month={{month}}{% if e.installment %}&receipt={{e.invoice_id}}{% else %}&add={{e.kind}}&record={{e.pk}}{% endif %}">{{e.title}}<small>{{e.day|date:"M j, Y"}} · Payment fees</small></a><b class="minus">−₱{{value|floatformat:"2g"}}{% if e.php == None %} · FX pending{% endif %}</b></div>{% endfor %}
 {% else %}<div class="controls"><a class="outline" href="?page=Ledger&month={{month}}&add=Income">＋ Income</a><a class="outline selected" href="?page=Ledger&month={{month}}&add=Expense">＋ Expense</a><a class="outline" href="?page=Banks&month={{month}}&add=Transfer">＋ Transfer</a></div>{% endif %}
 {% if page == 'Ledger' %}<form method="get" class="flex"><input type="hidden" name="page" value="Ledger"><input name="search" class="grow" value="{{search}}" placeholder="Search all months, categories or files"><button>Search</button></form>{% endif %}
 {% for doc in statements %}<a href="?page=Banks&month={{doc.month}}">{{doc.month}} · {{doc.name}}</a>{% endfor %}
 {% for e in rows %}<div class="line postings"><div class="grow"><b>{{e.title}}</b><small>{{e.day|date:"M j, Y"}} · {{e.category}}{% if e.account %} · {{e.account}}{% endif %}{% if e.destination %} → {{e.destination}}{% endif %}</small></div>
 <div class="amount">{{e.currency}} {{e.amount|floatformat:"-4g"}}<small>{{e.kind}}{% if e.rate and e.currency != 'PHP' and e.kind != 'Transfer' %} · ₱{{e.rate|floatformat:4}}{% endif %}</small></div>
 <div class="amount">{% if e.php == None %}<span class="pill Pending">Enter PHP</span>{% else %}<b class="{% if e.impact < 0 %}minus{% else %}plus{% endif %}">₱{{e.impact|floatformat:"2g"}}</b>{% endif %}<small>{% if e.bank_fee %}Bank fee ₱{{e.bank_fee|floatformat:2}} {% endif %}{% if e.invoice_id %}{% for label,v in e.invoice_fees.items %}{% if v %}<br>{{label}} {% if e.php == None %}{{e.currency}} {{v|floatformat:"-4g"}}{% else %}₱{{v|floatformat:"2g"}}{% endif %}{% endif %}{% endfor %}{% endif %}{% if e.files %} · {{e.files|length}} file{{e.files|length|pluralize}}{% endif %}</small></div>
-<a class="outline mini" href="?page=Ledger&add={{e.kind}}&record={{e.pk}}&month={{month}}">Edit</a></div>
+{% if e.installment %}<a href="?page=Ledger&receipt={{e.invoice_id}}">Payments</a>{% else %}<a class="outline mini" href="?page=Ledger&add={{e.kind}}&record={{e.pk}}&month={{month}}">Edit</a>{% endif %}</div>
 {% empty %}{% if not fees %}<p>No matching transactions.</p>{% endif %}{% endfor %}</section>
 {% endif %}
 {% endif %}</div>

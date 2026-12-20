@@ -149,7 +149,7 @@ def invoice(i, inline):
                 ],
                 [
                     p("INVOICE", 24),
-                    p(f"Invoice No. {i.number}" if i.number else "Draft", 13),
+                    p(f"Invoice No. {i.number}" if i.number else f"Draft · {i.display_number}", 13),
                     p("Issue date   " + str(i.issued)),
                 ],
             ],
@@ -159,7 +159,7 @@ def invoice(i, inline):
                  *([p("Owner: " + i.company_owner)] if i.company_owner else [])],
                 [
                     p("PAID" if i.paid_at else "BALANCE DUE", 12),
-                    p(f"{i.currency} {i.total}", 18, green),
+                    p(f"{i.currency} {i.total if i.paid_at else i.balance}", 18, green),
                 ],
             ],
         ],
@@ -176,8 +176,8 @@ def invoice(i, inline):
                     *([("Discount", money(-i.discount, i.currency), 10)] if i.discount else []),
                     *([("Additional fee", money(i.client_fee, i.currency), 10)] if i.client_fee else []),
                     (f"Tax ({i.tax}%)", i.taxes, 10),
-                    *([("Deductions", money(-i.total_deductions, i.currency), 10)] if i.total_deductions else []),
                     ("Total", i.total, 14),
+                    *([("Paid to date",i.collected,10),("Balance due",i.balance,12)] if i.installments and not i.paid_at else []),
                 ]
             ],
             colWidths=[126, 150],
@@ -185,7 +185,7 @@ def invoice(i, inline):
         ),
     ]
     return build(
-        i.number or "Draft-invoice",
+        i.number or f"Draft-{i.display_number}",
         [header, Spacer(1, 20), table(rows, [245, 78, 90, 97]), KeepTogether(totals)]
         + ([p("Payment notes", 12), p(i.notes)] if i.notes else []),
         inline,

@@ -3,7 +3,7 @@
 <div class="paper">
 {% if inv and finance_access %}{% if inv.total_deductions or inv.bank_fee_php %}
 <div style="background:#faf6ff;padding:14px 18px;border-radius:12px;margin-bottom:12px;font-variant-numeric:tabular-nums">
-<div class="flex" style="flex-wrap:wrap;gap:8px"><b>Private payout summary</b><small>Client PDF shows combined deductions</small></div>
+<div class="flex" style="flex-wrap:wrap;gap:8px"><b>Private payout summary</b><small>Fees are excluded from the client PDF</small></div>
 <div class="flex" style="flex-wrap:wrap;gap:10px;margin-top:10px">
 <span>Before deductions <b>{{inv.currency}} {{inv.gross_total}}</b></span>
 {% if inv.deductions %}{% for key,item in inv.deductions.items %}{% if item.amount|floatformat:"-4u" != "0" %}

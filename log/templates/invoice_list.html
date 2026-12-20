@@ -1,10 +1,10 @@
 <div class="invoice-list{% if page == 'Invoices' %} monthly-list{% endif %}"><div><b>Invoice number</b><b>Issue date</b><b>Status</b><b>Total</b>{% if page == "Invoices" %}<b>Payment</b>{% endif %}</div>
-{% for item in invoices %}<div class="bill-row"><a href="?page=Invoices&month={{item.month}}&invoice={{item.pk}}"><span>{{item.number|default:"Draft"}}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %}{% if page == "Invoices" %}<small>{{item.client}}</small>{% endif %}</span></a><span>{{item.issued|date:"M j, Y"}}</span><span class="pill {{item.state}}">{{item.state}}</span><b>{{item.currency}} {{item.total}}</b>
+{% for item in invoices %}<div class="bill-row"><a href="?page=Invoices&month={{item.month}}&invoice={{item.pk}}"><span>{{item.display_number}}{% if lookup and item.previous_number %}<small>Previously {{item.previous_number}}</small>{% endif %}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %}{% if page == "Invoices" %}<small>{{item.client}}</small>{% endif %}</span></a><span>{{item.issued|date:"M j, Y"}}</span><span class="pill {{item.state}}">{{item.state}}</span><b>{{item.currency}} {{item.total}}</b>
 {% if page == "Invoices" and item.number %}
-<form method="post">{% csrf_token %}
+{% if item.installments %}<a href="?page=Ledger&receipt={{item.pk}}">Payments</a>{% else %}<form method="post">{% csrf_token %}
 <input type="hidden" name="action" value="pay_invoice">
 <input type="hidden" name="id" value="{{item.pk}}">
 {% if item.paid_at %}<button class="outline" name="state" value="pending" aria-label="Mark pending {{item.number}}">Mark pending</button>
 {% else %}<button name="state" value="paid" aria-label="Mark paid {{item.number}}">Mark paid</button>{% endif %}
-</form>
+</form>{% endif %}
 {% endif %}</div>{% empty %}<p>No matching invoices.</p>{% endfor %}</div>

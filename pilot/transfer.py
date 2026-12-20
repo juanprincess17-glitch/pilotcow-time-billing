@@ -62,6 +62,9 @@ def restore(key, data):
         if isinstance(row, models.FinanceFile):
             row.encrypted = cipher().encrypt(bytes(row.encrypted))
         obj.save()
+    from django.apps import apps
+    from log.numbering import backfill
+    backfill(apps)
     if not User.objects.filter(is_staff=True, is_active=True).exists():
         raise ValueError("Missing administrator")
 

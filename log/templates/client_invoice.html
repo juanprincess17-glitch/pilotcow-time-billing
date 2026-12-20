@@ -7,7 +7,7 @@
 {% else %}<p>{% if client.retainer %}Monthly flat fee · {{client.currency}} {{client.retainer}} before tax.{% else %}Flat fee · Enter the retainer manually.{% endif %} Tracked time is excluded.</p>{% endif %}</div>
 {% if create_available %}<form method="post">{% csrf_token %}<input type="hidden" name="client" value="{{client.pk}}"><button name="action" value="create">Create invoice draft</button></form>{% endif %}</div>
 {% for item in client_invoices %}
-<a class="person" href="?page=Invoices&month={{month}}&invoice={{item.pk}}"><span>{{item.number|default:"Draft"}}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %} · {{item.currency}} {{item.total}}</span><span>{% if item.number %}View invoice{% else %}Continue draft{% endif %} →</span></a>
+<a class="person" href="?page=Invoices&month={{month}}&invoice={{item.pk}}"><span>{{item.display_number}}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %} · {{item.currency}} {{item.total}}</span><span>{% if item.number %}View invoice{% else %}Continue draft{% endif %} →</span></a>
 {% endfor %}
 {% if waiting_sheets %}<div class="flex tabs"><b>Waiting for approval</b>
 {% for pending in waiting_sheets %}<a class="outline" href="?page=Review&month={{month}}&person={{pending.owner_id}}">{{pending.owner.get_full_name}} · {{pending.status}} →</a>{% endfor %}</div>{% endif %}

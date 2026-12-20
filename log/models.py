@@ -123,13 +123,24 @@ class Entry(m.Model):
         )
 
 
-class Invoice(m.Model):
-    @classmethod
-    def next_number(cls):
-        # One sequence across clients and years. Ignore drafts and legacy PC references.
-        numbers = cls.objects.filter(number__regex=r"^[1-9][0-9]{5,}$").values_list("number", flat=True)
-        return str(max(map(int, numbers.iterator()), default=100000) + 1)
+class InvoiceSequence(m.Model):
+    year = m.PositiveIntegerField(primary_key=True)
+    last = m.PositiveIntegerField(default=10000)
 
+
+class Invoice(m.Model):
+    previous_number = m.CharField(max_length=30, blank=True, default="")
+    reference = m.CharField(max_length=30, unique=True, null=True)
+
+    @property
+    def display_number(self):
+        return self.number or self.reference or "Draft"
+
+    def save(self, *args, **kwargs):
+        from .numbering import reserve
+        if not self.number and self.issued and not (self.reference or "").startswith(f"PC-{self.issued.year:04}-"):
+            self.reference=reserve(self.issued.year)
+        super().save(*args, **kwargs)
 
     billing_address = m.CharField(max_length=240, blank=True)
     company_owner = m.CharField(max_length=120, blank=True)
@@ -159,7 +170,27 @@ class Invoice(m.Model):
 
     @property
     def net_receipt(self):
-        return self.total
+        return money(self.total-self.total_deductions,self.currency)
+
+    @property
+    def installments(self):
+        return [e for e in self.cashentry_set.all() if e.installment and not e.void] if self.pk else []
+
+    @property
+    def collected(self):
+        if self.paid_at:
+            return self.total
+        return sum((e.amount for e in self.installments),money(0,self.currency))
+
+    @property
+    def expected(self):
+        if self.paid_at:
+            return money(0,self.currency)
+        rows=self.installments
+        bank=self.bank_fee_php-sum(e.fee for e in rows)
+        bank_fx=bank if self.currency=="PHP" else bank/self.bank_fee_rate if self.bank_fee_rate else Decimal(0)
+        return money(self.total-self.payout_fees-sum(e.amount-e.commission for e in rows)-bank_fx,self.currency)
+
 
     @property
     def taxable(self):
@@ -169,11 +200,11 @@ class Invoice(m.Model):
 
     @property
     def state(self):
-        return "Draft" if not self.number else "Paid" if self.paid_at else "Pending"
+        return "Draft" if not self.number else "Paid" if self.paid_at else "Partial" if self.installments else "Pending"
 
     @property
     def balance(self):
-        return money(0, self.currency) if self.paid_at else self.total
+        return self.total-self.collected
 
     client = m.ForeignKey(Client, on_delete=m.PROTECT)
     month = m.CharField(max_length=7)
@@ -204,7 +235,7 @@ class Invoice(m.Model):
 
     @property
     def total(self):
-        return money(self.gross_total - self.total_deductions, self.currency)
+        return self.gross_total
 
 
 class Line(m.Model):
@@ -364,6 +395,8 @@ class Subscription(m.Model):
 
 
 class CashEntry(m.Model):
+    installment = m.PositiveIntegerField(default=0)
+    allocated_fees = m.JSONField(default=dict,blank=True)
     kind = m.CharField(max_length=10, choices=[(v,v) for v in ("Income","Expense","Transfer")])
     title = m.CharField(max_length=200)
     category = m.CharField(max_length=80)
@@ -386,8 +419,8 @@ class CashEntry(m.Model):
     class Meta:
         constraints = [
             m.UniqueConstraint(fields=[field], condition=m.Q(void=False), name="active_cash_"+field)
-            for field in ("invoice","payroll")
-        ] + [m.UniqueConstraint(fields=["subscription","renewal"],condition=m.Q(void=False),name="active_renewal")]
+            for field in ("payroll",)
+        ] + [m.UniqueConstraint(fields=["invoice","installment"],condition=m.Q(void=False),name="unique_receipt"),m.UniqueConstraint(fields=["subscription","renewal"],condition=m.Q(void=False),name="active_renewal")]
 
     @property
     def rate(self):
@@ -409,6 +442,8 @@ class CashEntry(m.Model):
 
     @property
     def fee_parts(self):
+        if self.installment:
+            return {label:money(Decimal(v)*self.rate,"PHP") for label,v in self.allocated_fees.items()} if self.rate else {}
         if self.invoice_id and self.invoice.deductions and self.rate:
             return {label:money(Decimal(self.invoice.deductions[key]["amount"])*self.rate,"PHP")
                     for key,label in [("platform","Platform fees"),("withdrawal","Withdrawal fees"),("other","Other deductions")]}

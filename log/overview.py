@@ -58,7 +58,11 @@ def report(clients, month):
             examples.add(key)
             rate = SAMPLES[code]
         field = "draft" if not invoice.number else "paid" if invoice.paid_at else "due"
-        data[invoice.client_id][field] += money(invoice.total / rate)
+        if field=="due":
+            data[invoice.client_id]["paid"] += money(invoice.collected / rate)
+            data[invoice.client_id]["due"] += money(invoice.balance / rate)
+        else:
+            data[invoice.client_id][field] += money(invoice.total / rate)
     rows = []
     total = data[0]
     for client in clients:

@@ -1,3 +1,12 @@
+{% if finance_access and open_payouts %}
+<section><div class="flex"><h2>Expected payouts</h2><a href="?page=Income&month={{month}}#receivables">View all →</a></div>
+{% for bill in open_payouts|slice:":4" %}
+<div class="flex" style="padding:14px 0;border-top:1px solid #ede8f4;gap:12px;flex-wrap:wrap;font-variant-numeric:tabular-nums">
+<a style="flex:1 1 160px" href="?page=Invoices&month={{bill.month}}&invoice={{bill.pk}}"><b>{{bill.client}}</b><small>{{bill.number}} · {{bill.state}}</small></a>
+<div style="flex:1 1 120px"><small>Original invoice</small>{{bill.currency}} {{bill.total}}</div>
+<div style="flex:1 1 120px"><small>Fees · full invoice</small>{{bill.currency}} {{bill.payout_fees|floatformat:"-4"}}{% if bill.bank_fee_php %} + ₱{{bill.bank_fee_php}}{% endif %}</div>
+<div style="flex:1 1 130px"><small>Expected payout left</small><b style="color:#00755d">{{bill.currency}} {{bill.expected}}</b>{% if bill.currency != "PHP" and bill.bank_fee_php and not bill.bank_fee_rate %}<small>Before PHP bank fee</small>{% endif %}</div></div>
+{% endfor %}</section>{% endif %}
 {% if not u.is_staff %}
 <section class="welcome">
 {% if profile.photo %}<img class="avatar large" src="data:image/jpeg;base64,{{profile.photo}}" alt="">{% else %}<b class="avatar large">{{u.first_name.0}}{{u.last_name.0}}</b>{% endif %}

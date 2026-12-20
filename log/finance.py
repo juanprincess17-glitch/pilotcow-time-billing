@@ -124,6 +124,8 @@ def payment(actor, p, month):
         return sheet
     else:
         inv = get(Invoice, pk=int(p["id"]), month=month, number__isnull=False)
+        if inv.installments:
+            raise ValueError("Use the invoice payment history to record or undo installments.")
         if bool(inv.paid_at) == paid:
             return
         inv.paid_at = now
@@ -178,9 +180,7 @@ def totals(invoices, current=None):
             continue
         row["count"] += 1
         row["total"] += amount
-        if i.paid_at:
-            row["payments"] += 1
-            row["paid"] += amount
-        else:
-            row["due"] += amount
+        row["payments"] += len(i.installments) or int(bool(i.paid_at))
+        row["paid"] += i.collected
+        row["due"] += i.balance
     return result

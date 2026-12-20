@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<div class="flex"><h1>Invoice payments</h1><a href="{{back}}">Back to invoice →</a></div>
+<section><h2>{{inv.client}} · {{inv.number}}</h2>
+<p class="flex">Original invoice <b>{{inv.currency}} {{inv.total}}</b></p>
+<p class="flex">Remaining client balance <b>{{inv.currency}} {{inv.balance}}</b></p>
+<p class="flex">Expected payout remaining <b>{{inv.currency}} {{inv.expected}}</b></p>
+{% for row in history %}<p class="flex">{{row.day}} · {{row.currency}} {{row.amount|floatformat:"-4"}} <b>Received ₱{{row.impact|floatformat:"2g"}}</b></p>
+{% if forloop.last %}<form method="post" onsubmit="return confirm('Reverse this payment and its fees?')">{% csrf_token %}<button class="outline" name="undo" value="{{row.pk}}">Undo latest payment</button></form>{% endif %}{% endfor %}</section>
+{% if not inv.paid_at %}<section><h2>Record full or partial payment</h2>
+<p>Enter the amount the client paid and the pesos that reached your bank. Fees are split proportionally across payments.</p>
+<p>Fees for the full invoice · {{inv.currency}} {{inv.payout_fees|floatformat:"-4"}} + ₱{{inv.bank_fee_php}} bank fee
+{% if not history %} · <a href="?page=Ledger&payout={{inv.pk}}">Edit fees</a>{% else %} · Undo payments before changing fees.{% endif %}</p>
+<form method="post">{% csrf_token %}{{form.non_field_errors}}{{form.revision}}
+<div class="grid">{% for field in form.visible_fields %}<label>{{field.label}}{{field}}{{field.errors}}</label>{% endfor %}</div>
+<p><button>Record payment</button></p></form></section>{% endif %}
+{% endblock %}

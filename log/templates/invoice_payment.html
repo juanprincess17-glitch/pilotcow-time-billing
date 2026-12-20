@@ -1,11 +1,12 @@
 {% if inv.number %}
 <form class="flex pay" method="post">{% csrf_token %}<input name="action" type="hidden" value="pay_invoice"><input name="id" type="hidden" value="{{inv.pk}}">
 <span class="pill {{inv.state}}">{{inv.state}}</span><b>{{inv.currency}} {{inv.total}}{% if inv.paid_at %} paid {{inv.paid_at|date:"M j, Y"}}{% endif %}</b>
-{% if finance_access %}<a class="outline" href="?page=Ledger&month={{inv.month}}&payout={{inv.pk}}">Edit payment details</a>{% endif %}
-{% if inv.paid_at %}<button class="outline" name="state" value="pending">Mark pending</button>{% else %}{% if finance_access %}<label><input type="checkbox" name="record_details"> Add bank details &amp; fees</label>{% endif %}<button name="state" value="paid">Mark paid</button>{% endif %}</form>
+{% if finance_access and not inv.paid_at or finance_access and inv.installments %}<a class="outline" href="?page=Ledger&receipt={{inv.pk}}">{% if inv.installments %}Payments{% else %}Record payment{% endif %}</a>{% endif %}
+{% if not inv.installments %}{% if finance_access %}<a class="outline" href="?page=Ledger&month={{inv.month}}&payout={{inv.pk}}">Edit payment details</a>{% endif %}
+{% if inv.paid_at %}<button class="outline" name="state" value="pending">Mark pending</button>{% else %}{% if finance_access %}<label><input type="checkbox" name="record_details"> Add bank details &amp; fees</label>{% endif %}<button name="state" value="paid">Mark paid</button>{% endif %}{% endif %}</form>
 <details class="sample" id="send-invoice"><summary>Share via WhatsApp ⌄</summary>
 <label for="caption">Message with invoice PDF</label>
-<textarea id="caption" rows="4" style="width:100%">Hi{% if inv.company_owner %} {{inv.company_owner}}{% endif %}! {% if inv.paid_at %}Thank you for your payment. Attached is your paid invoice{% else %}Please find attached invoice{% endif %} #{{inv.number}} for {{inv.currency}} {{inv.total}} from {{inv.sender.splitlines.0}}. Please let me know if you have any questions. Thank you!</textarea>
+<textarea id="caption" rows="4" style="width:100%">Hi{% if inv.company_owner %} {{inv.company_owner}}{% endif %}! {% if inv.paid_at %}Thank you for your payment. Attached is your paid invoice{% else %}Please find attached invoice{% endif %} #{{inv.number}} for {{inv.currency}} {{inv.total}} from {{inv.sender.splitlines.0}}.{% if inv.state == "Partial" %} Remaining balance is {{inv.currency}} {{inv.balance}}.{% endif %} Please let me know if you have any questions. Thank you!</textarea>
 <p id="share-message" role="status">Download the PDF, then open WhatsApp and attach the file before sending.</p>
 <div class="actions"><button id="share-file" hidden>Share PDF + message</button><button id="copy-caption" class="outline">Copy message</button>
 <a id="invoice-download" class="outline" href="?page=Invoices&month={{inv.month}}&invoice={{inv.pk}}&pdf">Download PDF</a>

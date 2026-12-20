@@ -1,0 +1,23 @@
+<section>
+<details id="manual-bill">
+<summary style="cursor:pointer;color:#a81961;font-weight:700">＋ Create manual invoice</summary>
+<p>Bill for a project, deposit or other service in {{first|date:"F Y"}}. Logged time and existing invoices stay separate.</p>
+<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="manual_invoice">
+<label>Client and currency<select name="client" required><option value="">Select client</option>{% for c in manual_clients %}<option value="{{c.pk}}">{{c.name}} · {{c.currency}}</option>{% endfor %}</select></label>
+<div id="manual-items">
+<div class="flex" style="margin:16px 0;gap:12px;flex-wrap:wrap">
+<label style="flex:3 1 200px">Description<input name="description" maxlength="400" placeholder="Service or project" required></label>
+<label style="flex:1 1 115px">Amount<input type="number" name="amount" min="0.0001" step="0.0001" required></label>
+<button hidden type="button" class="outline" onclick="this.parentElement.remove()">Remove</button>
+</div></div>
+<div class="flex"><button type="button" class="outline" id="add-item">＋ Add item</button><button>Save as draft</button></div>
+</form></details>
+<script>
+document.getElementById('add-item').onclick=()=>{
+ const items=document.getElementById('manual-items'),row=items.firstElementChild.cloneNode(true);
+ row.querySelectorAll('input').forEach(field=>field.value='');
+ row.querySelector('button').hidden=false;
+ items.append(row);row.querySelector('input').focus();
+};
+</script></section>

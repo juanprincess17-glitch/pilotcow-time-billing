@@ -70,7 +70,7 @@
 {% if older_months %}<section><h2>Previous months</h2>{% for period in older_months %}<p><a href="?page=Review&month={{period}}&person={{q.person}}">{{period}} · View worksheets →</a></p>{% endfor %}</section>{% endif %}
 {% elif inv %}
 {% if not inv.number %}{% include "sender.html" %}{% endif %}
-<section><div class="flex"><h2>{{inv.client}} · {{inv.number|default:'Draft'}} · {{inv.currency}}</h2><a href="?page=Invoices&month={{month}}">All invoices</a><a href="?page=Clients&month={{inv.month}}&client={{inv.client_id}}">Client time →</a></div>{% include 'invoice_payment.html' %}<div class="actions invoice-actions">{% include "actions.html" %}</div>
+<section><div class="flex"><h2>{{inv.client}} · {{inv.display_number}}{% if not inv.number %} · Draft{% endif %} · {{inv.currency}}</h2><a href="?page=Invoices&month={{month}}">All invoices</a><a href="?page=Clients&month={{inv.month}}&client={{inv.client_id}}">Client time →</a></div>{% include 'invoice_payment.html' %}<div class="actions invoice-actions">{% include "actions.html" %}</div>
 {% if not inv.number %}<form method="post" id="editor">{% csrf_token %}<input type="hidden" name="id" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><div class="grid">{{form.as_div}}</div>
 {% for l in inv.line_set.all %}<div class="row lines"><label>Item<input name="{{l.pk}}-description" value="{{l.description}}" maxlength="400" required></label>{{l.hours}}<label>{% if l.entry_id %}Rate{% else %}Flat fee{% endif %}<input type="number" min="0" step=".0001" required name="{{l.pk}}-rate" value="{{l.rate|floatformat:'-4u'}}"></label><b>{{l.amount}}</b>{% if l.entry_id %}<label><input type="checkbox" name="exclude{{l.pk}}">Exclude</label>{% endif %}</div>{% endfor %}
 <div id="adjustments" style="background:#f8f6fc;padding:18px;border-radius:14px;margin:16px 0">
@@ -78,15 +78,17 @@
 <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(175px,1fr))">
 <label>Discount<input type="number" min="0" step="0.0001" name="discount" value="{{inv.discount|floatformat:'-4u'}}"></label>
 <label>Fee charged to client<input type="number" min="0" step="0.0001" name="client_fee" value="{{inv.client_fee|floatformat:'-4u'}}"></label>
-<label>Platform fee · deducted from invoice<input type="number" min="0" step="0.0001" name="platform_fee" value="{{inv.platform_fee|floatformat:'-4u'}}"></label></div>
-<small>Enter amounts before tax. Platform fees reduce the invoice total after tax and appear under deductions on the PDF.</small></div>
+<label>Platform fee · internal<input type="number" min="0" step="0.0001" name="platform_fee" value="{{inv.platform_fee|floatformat:'-4u'}}"></label></div>
+<small>Enter amounts before tax. Platform fees reduce your payout only.</small></div>
 <div class="flex foot"><button name="action" value="save">Save &amp; recalculate</button><button class="outline" formnovalidate name="action" value="discard" onclick="return confirm('Discard this draft?')">Discard draft</button></div></form>
 {% else %}{% for l in inv.line_set.all %}<p class="flex">{{l.description}} · {{l.hours}} × {{l.rate}}<b>{{l.amount}}</b></p>{% endfor %}{% endif %}
-{% if inv.bank_fee_php and inv.currency != "PHP" and not inv.bank_fee_rate %}<p class="notice">Confirm the PHP bank fee rate in Edit payment details to include it in this invoice.</p>{% endif %}
+{% if inv.bank_fee_php and inv.currency != "PHP" and not inv.bank_fee_rate %}<p class="notice">Confirm the PHP bank fee rate in Edit payment details to calculate the payout.</p>{% endif %}
 <hr><p>Subtotal {{inv.subtotal}}{% if inv.discount %} · Discount −{{inv.discount|floatformat:"-4"}}{% endif %}{% if inv.client_fee %} · Additional fee +{{inv.client_fee|floatformat:"-4"}}{% endif %} · Tax {{inv.taxes}}</p><h2>Balance due · {{inv.currency}} {{inv.balance}}</h2>
-{% if inv.total_deductions %}<p class="flex" style="padding:14px;background:#f4effa;border-radius:12px">Deductions · {{inv.currency}} {{inv.total_deductions|floatformat:"-4"}} <b>Net payout · {{inv.currency}} {{inv.net_receipt}}</b></p>{% endif %}
+{% if inv.total_deductions and finance_access %}<p class="flex" style="padding:14px;background:#f4effa;border-radius:12px">Deductions · {{inv.currency}} {{inv.total_deductions|floatformat:"-4"}} <b>Net payout · {{inv.currency}} {{inv.net_receipt}}</b></p>{% endif %}
 <div class="flex">{% if not inv.number %}<form method="post">{% csrf_token %}<input name="id" type="hidden" value="{{inv.pk}}"><input type="hidden" name="revision" value="{{inv.revision}}"><button id="final" name="action" value="finalize" onclick="return confirm('Finalize and lock this invoice?')">Finalize invoice</button></form><script>document.querySelector('#editor').oninput=()=>{const b=document.querySelector('#final');b.disabled=true;b.textContent='Save before finalizing';document.querySelector('.invoice-actions').inert=true;document.querySelector('.invoice-actions').style.opacity='.45';document.querySelector('#save-note').hidden=false}</script>{% endif %}</div></section>
 {% else %}
+{% include "manual_invoice.html" %}
 {% include "sender.html" %}
-<section><h2>Monthly invoices</h2>{% include 'summary.html' %}<div class="flex tabs"><a href="?page=Invoices&month={{month}}">All</a><a href="?page=Invoices&month={{month}}&filter=pending">Pending</a><a href="?page=Invoices&month={{month}}&filter=paid">Paid</a></div>{% include 'invoice_list.html' %}</section>{% include 'billing.html' %}
+<section><h2>{% if lookup %}Invoice search · All months{% else %}Monthly invoices{% endif %}</h2>
+<form class="flex" method="get"><input type="hidden" name="page" value="Invoices"><input type="hidden" name="month" value="{{month}}"><input type="search" name="reference" value="{{lookup}}" placeholder="Current or previous invoice number" aria-label="Current or previous invoice number"><button>Search</button></form>{% include 'summary.html' %}<div class="flex tabs"><a href="?page=Invoices&month={{month}}">All</a><a href="?page=Invoices&month={{month}}&filter=pending">Pending</a><a href="?page=Invoices&month={{month}}&filter=paid">Paid</a></div>{% include 'invoice_list.html' %}</section>{% include 'billing.html' %}
 {% endif %}{% include "dialogs.html" %}{% endblock %}

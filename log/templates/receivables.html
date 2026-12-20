@@ -1,9 +1,9 @@
 <section id="receivables" hidden>
-<div class="flex"><b>Unpaid invoices</b>
+<div class="flex"><b>Expected payouts · unpaid invoices</b>
 <div class="segment"><a class="{% if q.scope != 'month' %}current{% endif %}" href="{{base}}&range={{periods}}#receivables">All months</a><a class="{% if q.scope == 'month' %}current{% endif %}" href="{{base}}&range={{periods}}&scope=month#receivables">{{first|date:"M Y"}}</a></div></div>
 {% for i in receivables %}<div class="line flex">
 <a class="grow" href="?page=Invoices&month={{i.month}}&invoice={{i.pk}}">{{i.client}} · #{{i.number}}<small>Issued {{i.issued|date:"M j, Y"}}{% if i.needs_fee_rate %} · Confirm bank fee conversion{% endif %}</small></a>
-<div style="text-align:right">{% if i.peso_amount != None %}<b>₱{{i.peso_amount|floatformat:"2g"}}</b>{% else %}Rate needed{% endif %}{% if i.currency != "PHP" %}<small>{{i.currency}} {{i.total}}</small>{% endif %}</div>
+<div style="text-align:right">{% if i.peso_amount != None %}<b>₱{{i.peso_amount|floatformat:"2g"}}</b>{% else %}Rate needed{% endif %}{% if i.currency != "PHP" %}<small>{{i.currency}} {{i.expected}}</small>{% endif %}</div>
 </div>{% empty %}<p>No unpaid invoices.</p>{% endfor %}
 {% if rate_notes %}<small>Rates per USD 1 · Select a service month to edit</small>
 {% for key,note in rate_notes.items %}<a class="pill {% if note.1 %}Pending{% endif %}" href="?page=Clients&month={{key.0}}#rates">{{key.0}} · {{key.1}} {% if note.0 %}{{note.0|floatformat:"-8"}}{% if note.1 %} (sample){% endif %}{% else %}rate needed{% endif %} ↗</a> {% endfor %}{% endif %}

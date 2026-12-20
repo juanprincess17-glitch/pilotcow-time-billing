@@ -44,6 +44,8 @@ def month_shift(day, n):
 
 def linked_payment(source):
     salary = isinstance(source, Sheet)
+    if not salary and source.installments:
+        return
     key = {"payroll" if salary else "invoice":source}
     if not source.paid_at:
         CashEntry.objects.filter(**key,void=False).update(void=True)
@@ -397,7 +399,7 @@ def forms_for(r,kind,pk,first,today):
         form=PlanForm(data,instance=obj)
     else:
         if pk:
-            obj=get(CashEntry,pk=pk,void=False)
+            obj=get(CashEntry,pk=pk,void=False,installment=0)
         else:
             obj=CashEntry(kind=kind,day=min(today,first.replace(day=calendar.monthrange(first.year,first.month)[1])),
                           category="Bank transfer" if kind=="Transfer" else "",fee=0)
@@ -492,8 +494,13 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         month_has_files=FinanceFile.objects.filter(entry__kind="Expense",entry__void=False,entry__day__gte=first,entry__day__lt=nxt).exists()
         page_title="Expense documents"
         return render(r,"expense_documents.html",locals())
+    if "receipt" in q:
+        from .receipts import payments
+        return payments(r,nav,admin_groups,month)
     if "payout" in q:
         inv=get(Invoice,pk=q["payout"],number__isnull=False)
+        if inv.installments:
+            return redirect(f"/?page=Ledger&receipt={inv.pk}")
         entry=get(CashEntry,invoice=inv,void=False) if inv.paid_at else None
         form=PayoutForm(inv,entry,r.POST if r.method=="POST" else None)
         back=f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
@@ -627,9 +634,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
             if factor is None:
                 peso["missing"]+=1
                 continue
-            invoice.peso_amount=money(invoice.total*factor,"PHP")
+            invoice.peso_amount=money(invoice.expected*factor,"PHP")
             if invoice.bank_fee_php and invoice.currency!="PHP" and not invoice.bank_fee_rate:
-                invoice.peso_amount-=invoice.bank_fee_php
+                invoice.peso_amount-=invoice.bank_fee_php-sum(e.fee for e in invoice.installments)
                 invoice.needs_fee_rate=True
             peso["count"]+=1
             peso["due"]+=invoice.peso_amount

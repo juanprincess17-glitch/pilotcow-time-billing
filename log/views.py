@@ -495,11 +495,13 @@ def change(r, month, clients):
                 messages.success(r, "Client information saved.")
                 return f"/?page=ClientInfo&month={month}"
             return f"/?page=Clients&month={month}&client={c.pk}"
-        elif action == "create":
+        elif action in ("create","manual_invoice"):
             c = get(Client, pk=int(p["client"]))
-            entries = list(eligible(c, month)) if c.method == "Hourly" else []
+            manual = action=="manual_invoice"
+            check(c.method!="Internal","Internal clients cannot be invoiced.")
+            entries = list(eligible(c, month)) if not manual and c.method == "Hourly" else []
             check(
-                c.method == "Flat fee" or (c.method == "Hourly" and entries),
+                manual or c.method == "Flat fee" or (c.method == "Hourly" and entries),
                 "No approved, unreserved billable time.",
             )
             defaults = InvoiceSender.objects.filter(pk=1).first()
@@ -508,13 +510,22 @@ def change(r, month, clients):
                 tax_id=defaults.tax_id if defaults else "",
                 client=c,
                 month=month,
-                method=c.method,
+                method="Manual" if manual else c.method,
                 currency=c.currency,
                 issued=date.today(),
                 recipient=c.bill_to or c.name, billing_address=c.address, company_owner=c.company_owner,
                 tax=c.default_tax, notes=c.default_notes, client_fee=c.default_client_fee,
             )
-            if c.method == "Hourly":
+            if manual:
+                descriptions=p.getlist("description")
+                amounts=p.getlist("amount")
+                check(0<len(amounts)==len(descriptions)<=100,"Enter 1 to 100 items.")
+                for description,amount in zip(descriptions,amounts):
+                    line=validate(LineForm({"description":description,"rate":amount}))
+                    check(line.rate>0 and line.rate==money(line.rate,c.currency),"Check the amount and currency precision.")
+                    line.invoice=inv
+                    line.save()
+            elif c.method == "Hourly":
                 for e in entries:
                     step = c.increment or 1
                     Line.objects.create(
@@ -527,7 +538,7 @@ def change(r, month, clients):
             else:
                 check(
                     not Invoice.objects.filter(client=c, month=month)
-                    .exclude(pk=inv.pk)
+                    .exclude(method="Manual").exclude(pk=inv.pk)
                     .exists(),
                     "A draft or invoice already exists for this client and month. Review it before billing again.",
                 )
@@ -595,8 +606,8 @@ def change(r, month, clients):
                     inv.currency == inv.client.currency,
                     "Update the draft currency before finalizing.",
                 )
-                check(inv.total > 0, "Save a positive amount before finalizing.")
-                inv.number = Invoice.next_number()
+                check(inv.net_receipt > 0, "Save a positive amount before finalizing.")
+                inv.number = inv.reference
             inv.save()
             return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
         else:
@@ -1106,6 +1117,8 @@ def home(r):
         "sheet__owner", "client", "line__invoice"
     )
     if page == "Dashboard":
+        if finance_access:
+            open_payouts=Invoice.objects.filter(number__isnull=False,paid_at=None).select_related("client").prefetch_related("line_set","cashentry_set").order_by("-issued","-pk")
         if not u.is_staff:
             entries = entries.filter(sheet__owner=u)
             by_day = {}
@@ -1281,7 +1294,7 @@ def home(r):
                 create_available = bool(ready)
             else:
                 has_hourly = client_invoices.filter(method="Hourly").exists()
-                create_available = not client_invoices.exists()
+                create_available = not client_invoices.exclude(method="Manual").exists()
         stats = [
             ("All time", total(entries)),
             ("Billable", total(e for e in entries if e.billable)),
@@ -1294,9 +1307,13 @@ def home(r):
             data[e.sheet.owner.get_full_name(), e.task] += e.minutes
         breakdown = [(a, b, duration(n)) for (a, b), n in data.items()]
     elif page == "Invoices":
+        manual_clients=clients.exclude(method="Internal").order_by("name")
         sender_defaults = InvoiceSender.objects.filter(pk=1).first()
         sender_form = SenderForm(instance=sender_defaults, prefix=None, auto_id="default_%s")
         invoices = Invoice.objects.filter(month=month).order_by("-pk")
+        lookup=q.get("reference","").strip()
+        if lookup:
+            invoices=Invoice.objects.filter(Q(reference__icontains=lookup)|Q(number__icontains=lookup)|Q(previous_number__icontains=lookup)).order_by("-issued","-pk")
         summary = finance.totals(invoices)
         if q.get("filter") == "pending":
             invoices = invoices.filter(number__isnull=False, paid_at=None)
@@ -1309,7 +1326,7 @@ def home(r):
             if c.method == "Flat fee":
                 if not Invoice.objects.filter(
                     month=month, client=c
-                ).exists():
+                ).exclude(method="Manual").exists():
                     options.append((c, f"{c.retainer} monthly flat fee" if c.retainer else "Manual retainer"))
             elif available:
                 options.append((c, total(available)))
