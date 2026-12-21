@@ -12,7 +12,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
-from django.db.models import Q, Sum
+from django.db.models import Q, Sum, Count
 from django.http import Http404, StreamingHttpResponse, HttpResponse
 from django.shortcuts import get_object_or_404 as get, redirect, render
 from .training_text import clean_document, plain, richtext
@@ -20,6 +20,7 @@ from PIL import Image
 
 from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, LessonFile, LessonChunk
 from .finance import cipher
+from .models import LessonVideo, VideoDone
 
 ADMIN = {"Library":"Training Library","Assign":"Assign Training","Progress":"Employee Progress",
          "Categories":"Categories","Trainings":"My Trainings"}
@@ -80,18 +81,29 @@ class CourseForm(forms.ModelForm):
 
 
 class LessonForm(forms.ModelForm):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.instance.pk:
+            if self.instance.kind=="Series":
+                self.fields["kind"].disabled=True
+            else:
+                self.fields["kind"].choices=[choice for choice in self.fields["kind"].choices if choice[0]!="Series"]
+
+
     def clean_content(self):
         return clean_document(self.cleaned_data["content"])
 
     class Meta:
         model = Lesson
-        fields = ("title","kind","url","content","minutes","links")
+        fields = ("title","kind","url","content","minutes","links","practice")
         widgets = {"content":forms.Textarea(attrs={"rows":9}),"links":forms.Textarea(attrs={"rows":3})}
 
     def clean(self):
         data = super().clean()
         kind = data.get("kind")
         url = data.get("url","")
+        if self.instance.pk and self.instance.kind=="Series" and kind!="Series":
+            self.add_error("kind","Keep the video series type to preserve its videos.")
         if kind in ("ClickUp","YouTube"):
             host = urlsplit(url).hostname or ""
             if not url.startswith("https://") or (kind=="YouTube" and not youtube(url)) or (
@@ -109,22 +121,26 @@ class LessonForm(forms.ModelForm):
 
 def store_files(request, lesson):
     files = request.FILES
-    lesson.files.filter(pk__in=request.POST.getlist("remove")).delete()
+    lesson.files.exclude(role="clip").filter(pk__in=request.POST.getlist("remove")).delete()
     for role in ("image","video"):
         if files.get(role) or lesson.kind != {"image":"Reading","video":"MP4"}[role]:
             lesson.files.filter(role=role).delete()
     if lesson.kind=="MP4" and not (files.get("video") or lesson.files.filter(role="video").exists()):
         raise ValidationError("Choose an MP4 file.")
     uploads = [(k,f) for k in ("video","image","resource") for f in files.getlist(k)]
+    save_uploads(lesson,uploads)
+
+
+def save_uploads(lesson, uploads):
     size = sum(f.size for k,f in uploads)
     used = LessonFile.objects.aggregate(s=Sum("size"))["s"] or 0
     disk = Path(settings.DATABASES["default"]["NAME"]).parent
     if size and (used+size>350*MB or shutil.disk_usage(disk).free < 4*size+150*MB):
         raise ValidationError("Training storage limit reached. Use a video link or smaller file.")
     for role,file in uploads:
-        if not 0 < file.size <= (80 if role=="video" else 10)*MB:
+        if not 0 < file.size <= (80 if role in ("video","clip") else 10)*MB:
             raise ValidationError("Use a nonempty file up to 80 MB for video or 10 MB for other files.")
-        if role=="video" and (lesson.kind!="MP4" or file.read(8)[4:]!=b"ftyp" or not file.name.lower().endswith(".mp4")):
+        if role in ("video","clip") and (file.read(8)[4:]!=b"ftyp" or not file.name.lower().endswith(".mp4")):
             raise ValidationError("Choose a valid MP4.")
         if role=="image":
             try:
@@ -138,6 +154,114 @@ def store_files(request, lesson):
         asset = lesson.files.create(name=file.name,role=role,size=file.size)
         while block:=file.read(MB):
             LessonChunk.objects.create(asset=asset,encrypted=cipher().encrypt(block))
+        if role=="clip":
+            return asset
+
+
+class VideoForm(forms.ModelForm):
+    upload = forms.FileField(required=False)
+    runtime = forms.CharField(max_length=10,widget=forms.TextInput(attrs={"placeholder":"6:53"}))
+
+    class Meta:
+        model = LessonVideo
+        fields = ("title","source","url","description")
+        widgets = {"description":forms.Textarea(attrs={"rows":3})}
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        if self.instance.pk:
+            minutes,seconds=divmod(self.instance.seconds,60)
+            self.initial["runtime"]=f"{minutes}:{seconds:02d}"
+
+    def clean_runtime(self):
+        value=self.cleaned_data["runtime"]
+        if not re.fullmatch(r"(?:[0-9]{1,3}:)?[0-9]{1,3}:[0-5][0-9]",value):
+            raise ValidationError("Use M:SS or H:MM:SS.")
+        parts=list(map(int,value.split(":")))
+        seconds=sum(n*60**i for i,n in enumerate(reversed(parts)))
+        if not seconds or seconds>86400 or (len(parts)==3 and parts[1]>59):
+            raise ValidationError("Enter a duration between 1 second and 24 hours.")
+        return seconds
+
+    def clean(self):
+        data=super().clean()
+        source=data.get("source")
+        if source=="MP4":
+            data["url"]=""
+            if not data.get("upload") and not self.instance.asset_id:
+                self.add_error("upload","Choose an MP4 file.")
+        elif source:
+            url=data.get("url","")
+            host=urlsplit(url).hostname or ""
+            if not url.startswith("https://") or (source=="YouTube" and not youtube(url)) or (
+                    source=="ClickUp" and host!="clickup.com" and not host.endswith(".clickup.com")):
+                self.add_error("url","Use an HTTPS video link for the selected provider.")
+        return data
+
+
+class SeriesForms(forms.BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        existing=set(self.get_queryset().values_list("pk",flat=True))
+        ids=[f.instance.pk for f in self.initial_forms]
+        if len(ids)!=len(existing) or set(ids)!=existing:
+            raise ValidationError("The video list changed. Reload before editing.")
+
+
+VideoForms=forms.inlineformset_factory(Lesson,LessonVideo,form=VideoForm,
+    formset=SeriesForms,extra=0,min_num=1,validate_min=True,max_num=60,validate_max=True,
+    can_order=True,can_delete=True)
+
+
+def save_series(lesson,forms):
+    seconds=0
+    for f in forms.deleted_forms:
+        clip=f.instance
+        if clip.pk:
+            asset=clip.asset
+            clip.delete()
+            if asset:
+                asset.delete()
+    for position,f in enumerate(forms.ordered_forms):
+        clip=f.save(commit=False)
+        clip.lesson=lesson
+        clip.position=position
+        clip.seconds=f.cleaned_data["runtime"]
+        seconds+=clip.seconds
+        upload=f.cleaned_data.get("upload")
+        if clip.source!="MP4" or upload:
+            if clip.asset_id:
+                clip.asset.delete()
+            clip.asset=save_uploads(lesson,[("clip",upload)]) if clip.source=="MP4" else None
+        if clip.pk and (upload or {"source","url"}.intersection(f.changed_data)):
+            clip.checks.all().delete()
+        clip.save()
+    # Reordering and description changes keep individual checks intact.
+    complete=set(VideoDone.objects.filter(video__lesson=lesson).values("user_id")
+        .annotate(n=Count("video")).filter(n=len(forms.ordered_forms)).values_list("user_id",flat=True))
+    LessonDone.objects.filter(lesson=lesson).exclude(user_id__in=complete).delete()
+    for uid in complete:
+        LessonDone.objects.get_or_create(lesson=lesson,user_id=uid)
+    lesson.series_seconds=seconds
+    lesson.minutes=(seconds+59)//60
+    lesson.save(update_fields=["series_seconds","minutes"])
+
+
+@transaction.atomic
+def update_video(request,lesson):
+    video=get(lesson.videos,pk=request.POST["video"])
+    user=request.user
+    if request.POST.get("watched"):
+        VideoDone.objects.get_or_create(video=video,user=user)
+    else:
+        VideoDone.objects.filter(video=video,user=user).delete()
+        LessonDone.objects.filter(lesson=lesson,user=user).delete()
+    pending=lesson.videos.exclude(checks__user=user).first()
+    if not pending:
+        LessonDone.objects.get_or_create(lesson=lesson,user=user)
+        messages.success(request,"All videos complete. Great work!")
+    anchor=f"#clip-{pending.pk}" if pending else "#series-finished"
+    return redirect(f"/?page=Trainings&course={lesson.training_id}&lesson={lesson.pk}"+anchor)
 
 
 def serve(request,asset):
@@ -155,7 +279,7 @@ def serve(request,asset):
         for index,row in enumerate(chunks.iterator(chunk_size=1),start//MB):
             offset = index*MB
             yield cipher().decrypt(bytes(row.encrypted))[max(0,start-offset):end-offset+1]
-    mime = {"video":"video/mp4","resource":"application/octet-stream"}.get(asset.role)
+    mime = {"clip":"video/mp4","video":"video/mp4","resource":"application/octet-stream"}.get(asset.role)
     if not mime:
         first = cipher().decrypt(bytes(asset.lessonchunk_set.first().encrypted))
         mime = "image/png" if first.startswith(b"\x89PNG") else "image/webp" if first.startswith(b"RIFF") else "image/jpeg"
@@ -171,15 +295,20 @@ def serve(request,asset):
 
 def summary(course, user, done):
     lessons = list(course.lessons.all())
+    partial=False
     for item in lessons:
+        if item.kind=="Series":
+            item.video_count=item.videos.count()
+            item.checked=VideoDone.objects.filter(user=user,video__lesson=item).count()
+            partial=partial or bool(item.checked)
         item.finished = done.get((user.pk,item.pk))
     finished = [i.finished for i in lessons if i.finished]
     complete = len(finished)==len(lessons) and bool(lessons)
     return dict(course=course, lessons=lessons, count=len(finished), total=len(lessons),
                 percent=int(len(finished)*100/max(len(lessons),1)),
-                minutes=sum(i.minutes or 0 for i in lessons) if all(i.minutes for i in lessons) else None,
+                seconds=sum(i.duration_seconds for i in lessons) if all(i.duration_seconds for i in lessons) else None,
                 next=next((i for i in lessons if not i.finished),None),
-                state="Completed" if complete else "In progress" if finished else "Not started",
+                state="Completed" if complete else "In progress" if finished or partial else "Not started",
                 completed=max(finished).astimezone(MANILA) if complete else None)
 
 
@@ -210,13 +339,17 @@ def screen(r,page,nav,admin_groups):
     cat = get(categories,pk=q["cat"]) if q.get("cat") and staff else None
     category_form = CategoryForm(instance=cat)
     action = post.get("act") if post is not None else None
+    if action=="video":
+        if page!="Trainings" or not lesson or lesson.kind!="Series" or course.status!="Published" or "preview" in q:
+            raise PermissionDenied
+        return update_video(r,lesson)
     if action and not staff and action!="done":
         raise PermissionDenied
     library = "/?page=Library"
     edit = library+f"&course={course.pk}" if course else library
     mine = "/?page=Trainings"
     if action=="done":
-        if not lesson or course.status!="Published":
+        if not lesson or lesson.kind=="Series" or course.status!="Published":
             raise PermissionDenied
         LessonDone.objects.get_or_create(user=user,lesson=lesson)
         messages.success(r,"Lesson completed!")
@@ -261,7 +394,11 @@ def screen(r,page,nav,admin_groups):
             return redirect(edit)
         if course and (lesson or "add" in q):
             form = LessonForm(post,instance=lesson)
-            if action=="lesson" and form.is_valid():
+            is_series = form["kind"].value()=="Series"
+            clipset = VideoForms(post if is_series else None, r.FILES if is_series and post is not None else None,
+                instance=form.instance, prefix="clips")
+            valid_clips = not is_series or post is None or clipset.is_valid()
+            if action=="lesson" and form.is_valid() and valid_clips:
                 try:
                     with transaction.atomic():
                         obj = form.save(commit=False)
@@ -270,16 +407,23 @@ def screen(r,page,nav,admin_groups):
                             obj.position = course.lessons.count()
                         obj.save()
                         store_files(r,obj)
+                        if is_series:
+                            save_series(obj,clipset)
+                    messages.success(r, "Lesson saved.")
+                    if "view" in post:
+                        return redirect(f"{mine}&course={course.pk}&lesson={obj.pk}")
                     return redirect(edit)
                 except ValidationError as exc:
                     form.add_error(None,exc)
             initial_html = richtext(form["content"].value() or "")
+            saved_overview = richtext(course.description)
             mode="lesson"
         elif course or "new" in q:
             form = CourseForm(post,instance=course)
             form.fields["category"].queryset = categories.filter(Q(archived=False)|Q(pk=course.category_id if course else None))
             if action=="course" and form.is_valid():
                 obj = form.save()
+                messages.success(r, "Training overview saved. Lesson text is saved separately.")
                 return redirect(library+f"&course={obj.pk}"+("&add=1" if "add" in post else ""))
             initial_html = richtext(form["description"].value() or "")
             mode="editor"
@@ -336,6 +480,13 @@ def screen(r,page,nav,admin_groups):
                     links = list(resources(lesson.links))
                     video_id = youtube(lesson.url) if lesson.kind=="YouTube" else ""
                     assets = lesson.files.all()
+                    if lesson.kind=="Series":
+                        clips = list(lesson.videos.all())
+                        watched = set(VideoDone.objects.filter(user=user,video__lesson=lesson).values_list("video_id",flat=True))
+                        for clip in clips:
+                            clip.watched = clip.pk in watched
+                            clip.youtube_id = youtube(clip.url) if clip.source=="YouTube" else ""
+                        resume = next((v for v in clips if not v.watched), clips[0] if clips else None)
         else:
             search = q.get("search","").strip().casefold()
             listing = courses if page=="Library" else visible
@@ -349,7 +500,6 @@ def screen(r,page,nav,admin_groups):
                 past = courses.filter(status="Archived",lessons__lessondone__user=user).distinct()
                 history = [summary(item,user,done) for item in past]
             assignments = {e.training_id:e for e in user.enrollment_set.all()}
-            from django.db.models import Count
             listing = listing.annotate(employee_count=Count("enrollments",filter=Q(enrollments__user__is_staff=False)))
             for item in listing.order_by("category__name","title"):
                 row = summary(item,user,done)
@@ -365,7 +515,7 @@ def screen(r,page,nav,admin_groups):
     response = render(r,"trainings.html",locals())
     # YouTube requires the embedding origin for playback and the duration probe.
     # Keep Django's same-origin default elsewhere, including non-video lessons.
-    if (page == "Trainings" and lesson and lesson.kind == "YouTube") or (
+    if (page == "Trainings" and lesson and lesson.kind in ("YouTube","Series")) or (
         page == "Library" and course and (lesson or "add" in q)
     ):
         response["Referrer-Policy"] = "strict-origin-when-cross-origin"

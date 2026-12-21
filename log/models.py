@@ -395,6 +395,21 @@ class Subscription(m.Model):
 
 
 class CashEntry(m.Model):
+    vat_mode = m.CharField(max_length=10, blank=True, choices=[
+        ("","Not recorded"),("none","No VAT"),("included","VAT inclusive"),
+        ("excluded","VAT exclusive")])
+    vat_override = m.DecimalField(max_digits=16,decimal_places=4,null=True,blank=True)
+    vat_amount = m.DecimalField(max_digits=16,decimal_places=4,default=0)
+    vat_php = m.DecimalField(max_digits=16,decimal_places=2,default=0)
+    vat_claimable = m.BooleanField(default=False)
+    supplier_tin = m.CharField(max_length=48,blank=True)
+    invoice_ref = m.CharField(max_length=100,blank=True)
+
+    @property
+    def before_vat_php(self):
+        return self.php-self.vat_php if self.php is not None else None
+
+
     installment = m.PositiveIntegerField(default=0)
     allocated_fees = m.JSONField(default=dict,blank=True)
     kind = m.CharField(max_length=10, choices=[(v,v) for v in ("Income","Expense","Transfer")])
@@ -526,7 +541,14 @@ class Lesson(m.Model):
     training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="lessons")
     position = m.PositiveIntegerField(default=0)
     title = m.CharField(max_length=180)
-    kind = m.CharField(max_length=12, choices=[(i,i) for i in ("Reading","MP4","YouTube","ClickUp")])
+    kind = m.CharField(max_length=12, choices=[(i,i) for i in ("Reading","MP4","YouTube","ClickUp")] + [("Series","Video series")])
+    practice = m.TextField(blank=True)
+    series_seconds = m.PositiveIntegerField(null=True, blank=True)
+
+    @property
+    def duration_seconds(self):
+        return self.series_seconds if self.kind=="Series" else (self.minutes or 0)*60
+
     content = m.TextField(blank=True)
     url = m.URLField(blank=True, max_length=2000)
     minutes = m.PositiveIntegerField(null=True, blank=True)
@@ -565,3 +587,26 @@ class LessonDone(m.Model):
 class LessonChunk(m.Model):
     asset = m.ForeignKey(LessonFile, on_delete=m.CASCADE)
     encrypted = m.BinaryField()
+
+
+class LessonVideo(m.Model):
+    lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE, related_name="videos")
+    position = m.PositiveIntegerField()
+    title = m.CharField(max_length=180)
+    source = m.CharField(max_length=10, choices=[(i,i) for i in ("YouTube","MP4","ClickUp")])
+    url = m.URLField(max_length=2000, blank=True)
+    description = m.TextField(blank=True)
+    seconds = m.PositiveIntegerField()
+    asset = m.OneToOneField(LessonFile, null=True, on_delete=m.SET_NULL)
+
+    class Meta:
+        ordering = ["position","id"]
+
+
+class VideoDone(m.Model):
+    video = m.ForeignKey(LessonVideo, on_delete=m.CASCADE, related_name="checks")
+    user = m.ForeignKey(User, on_delete=m.CASCADE)
+    finished = m.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ("video","user")

@@ -71,9 +71,31 @@ def import_paid():
             linked_payment(row)
 
 
+CODE_BASE = {"Asset":1000, "Liability":2000, "Equity":3000,
+             "Income":4000, "Expense":5000, "Transfer":9000}
+
+
+def next_account_code(kind):
+    # Called inside the finance workspace's immediate transaction.
+    # Reserve archived and custom codes too, including codes used by other types.
+    used = set(ChartAccount.objects.values_list("code", flat=True))
+    base = CODE_BASE[kind]
+    for step in (100, 10, 1):
+        for number in range(base, base+1000, step):
+            if str(number) not in used:
+                return str(number)
+    suffix = 1
+    while f"{base}-{suffix}" in used:
+        suffix += 1
+    return f"{base}-{suffix}"
+
+
 def prepare_chart():
     # Initialize after restore too, including older backups with free-text categories.
     if ChartAccount.objects.exists():
+        if not ChartAccount.objects.filter(kind="Expense",name__iexact="Accounting fees").exists():
+            code = "5550" if not ChartAccount.objects.filter(code="5550").exists() else next_account_code("Expense")
+            ChartAccount.objects.create(code=code,kind="Expense",name="Accounting fees")
         return
     CashEntry.objects.filter(payroll__isnull=False,category="Employee payroll").update(category="Salaries Expense")
     defaults = [
@@ -88,6 +110,7 @@ def prepare_chart():
         ("5300","Expense","Platform fees"),
         ("5400","Expense","Internet and utilities"),
         ("5500","Expense","Marketing"),
+        ("5550","Expense","Accounting fees"),
         ("5900","Expense","Other expenses"),
         ("9000","Transfer","Bank transfer"),
     ]
@@ -113,16 +136,23 @@ class ChartForm(forms.ModelForm):
         super().__init__(*args,**kwargs)
         obj=self.instance
         self.original=obj.name
+        self.fields["code"].required=False
+        self.fields["code"].widget.attrs["placeholder"]="Automatic on save"
+        if not obj.pk:
+            self.fields["code"].widget=forms.HiddenInput()
+
         if obj.pk and (obj.automatic or CashEntry.objects.filter(kind=obj.kind,category=obj.name).exists()):
             self.fields["kind"].disabled=True
         if obj.automatic:
             self.fields["name"].disabled=self.fields["archived"].disabled=True
 
     def clean_code(self):
-        return self.cleaned_data["code"].upper()
+        return self.cleaned_data["code"].upper() or self.instance.code
 
     def clean(self):
         data=super().clean()
+        if data.get("kind") and "code" in data and not data["code"]:
+            data["code"]=next_account_code(data["kind"])
         if ChartAccount.objects.exclude(pk=self.instance.pk).filter(
                 kind=data.get("kind"),name__iexact=data.get("name")).exists():
             self.add_error("name","This account name is already in use for this type.")
@@ -241,15 +271,20 @@ class PayoutForm(forms.Form):
             row.save()
 
 
+VAT_FIELDS = ("vat_mode","vat_override","supplier_tin","invoice_ref","vat_claimable")
+
+
 class PaymentForm(forms.ModelForm):
     revision = forms.IntegerField(widget=forms.HiddenInput)
     class Meta:
         model = CashEntry
         fields = ["kind","day","title","category","account","destination",
-                  "currency","amount","php","fee","notes"]
+                  "currency","amount","php","fee","notes",*VAT_FIELDS]
         widgets = {"day":forms.DateInput(attrs={"type":"date"}),
                    "notes":forms.Textarea(attrs={"rows":2})}
-        labels = {"title":"Description","amount":"Original amount","day":"Payment date",
+        labels = {"vat_mode":"VAT treatment","vat_override":"Exact VAT in invoice currency (optional)",
+                  "vat_claimable":"Mark as claimable input VAT","supplier_tin":"Supplier TIN",
+                  "invoice_ref":"Supplier invoice number","title":"Description","amount":"Original amount","day":"Payment date",
                   "php":"Actual PHP amount before separate fees","fee":"Separate bank fee (PHP)"}
 
     def __init__(self,*args,**kwargs):
@@ -279,6 +314,12 @@ class PaymentForm(forms.ModelForm):
         if row.payroll_id or (row.invoice_id and row.currency=="PHP"):
             self.fields["php"].disabled=True
         self.fields["php"].required=False
+        if row.kind!="Expense" or row.payroll_id or row.invoice_id:
+            for name in VAT_FIELDS:
+                self.fields.pop(name)
+        elif row.vat_mode=="excluded":
+            # Stored amounts include VAT. Restore the original net input on edits.
+            self.initial["amount"]=row.amount-row.vat_amount
 
     def clean(self):
         d=super().clean()
@@ -291,7 +332,9 @@ class PaymentForm(forms.ModelForm):
         amount=d.get("amount")
         if amount is None:
             return d
-        if row.subscription_id and day and day.replace(day=1)!=row.renewal.replace(day=1):
+        # A posted expense keeps its original renewal identifier. The cash
+        # report uses the actual payment day, even for late/early settlements.
+        if row._state.adding and row.subscription_id and row.renewal and day and day.replace(day=1)!=row.renewal.replace(day=1):
             self.add_error("day","Use a payment date in the renewal month.")
         if amount<=0 or money(amount,d.get("currency"))!=amount:
             self.add_error("amount","Use a positive amount with valid currency precision.")
@@ -299,6 +342,26 @@ class PaymentForm(forms.ModelForm):
             self.add_error("fee","Deductions must leave a positive payout.")
         if d.get("fee",0)<0:
             self.add_error("fee","Enter zero or a positive fee.")
+        if "vat_mode" in self.fields and amount>0 and d.get("currency"):
+            mode=d.get("vat_mode")
+            cur=d["currency"]
+            tax=d.get("vat_override")
+            if row.pk and row.vat_mode and "vat_mode" not in self.data:
+                raise forms.ValidationError("Reload this payment before changing its VAT details.")
+            if mode in ("included","excluded"):
+                if tax is None:
+                    tax=money(amount*12/(112 if mode=="included" else 100),cur)
+                gross=amount+tax if mode=="excluded" else amount
+                if tax<=0 or tax>=gross or money(tax,cur)!=tax:
+                    self.add_error("vat_override","Use the positive VAT shown on the invoice, below the total.")
+                    return d
+                d["amount"]=amount=gross
+            else:
+                tax=Decimal(0)
+                d["vat_override"]=None
+                d["vat_claimable"]=False
+            row.vat_amount=tax
+            row.vat_php=tax if cur=="PHP" else money((d.get("php") or 0)*tax/amount,"PHP")
         if row.kind=="Transfer":
             deducted=d.get("commission",0)
             if deducted>=amount or money(deducted,d.get("currency"))!=deducted:
@@ -358,19 +421,32 @@ def cash_summary(rows):
     return dict(income=income,spent=spent,net=income-spent,revenue=sorted(revenue.items()),parts=parts,missing=missing)
 
 
+def vat_summary(entries):
+    rows=[e for e in entries if e.kind=="Expense" and not e.payroll_id and not e.void]
+    paid=sum((e.vat_php for e in rows),Decimal(0))
+    claimable=sum((e.vat_php for e in rows if e.vat_claimable),Decimal(0))
+    return dict(paid=paid,claimable=claimable,other=paid-claimable,
+                missing=sum(not e.vat_mode for e in rows),
+                entries=[e for e in rows if e.vat_mode in ("included","excluded")])
+
+
 def download_csv(rows,month):
     response=HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"]=f'attachment; filename="Business-{month}.csv"'
     response.write("\ufeff")
     writer=csv.writer(response)
     writer.writerow(["Date","Type","Description","Category","Account","Currency","Amount",
-                     "PHP amount","Bank fee PHP","Platform fee PHP","Withdrawal fee PHP","Other deductions PHP","Net impact PHP"])
+                     "PHP amount","Bank fee PHP","Platform fee PHP","Withdrawal fee PHP","Other deductions PHP","Net impact PHP",
+                     "Supplier TIN","Supplier invoice number","VAT treatment","VAT in original currency",
+                     "VAT paid PHP","Marked claimable PHP"])
     def safe(value):
         text=str(value or "")
         return "'"+text if text.lstrip().startswith(("=","+","-","@")) else text
     for e in rows:
         writer.writerow([e.day,e.kind,safe(e.title),safe(e.category),safe(e.account),e.currency,
-                         e.amount,e.php,e.bank_fee,*(e.fee_parts.get(label,0) if e.php is not None else "" for label in ("Platform fees","Withdrawal fees","Other deductions")),e.impact])
+                         e.amount,e.php,e.bank_fee,*(e.fee_parts.get(label,0) if e.php is not None else "" for label in ("Platform fees","Withdrawal fees","Other deductions")),e.impact,
+                         safe(e.supplier_tin),safe(e.invoice_ref),e.get_vat_mode_display() if e.kind=="Expense" else "",
+                         e.vat_amount,e.vat_php,e.vat_php if e.vat_claimable else 0])
     return response
 
 
@@ -556,7 +632,10 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
                     Invoice.objects.filter(pk=obj.invoice_id).update(bank_fee_php=obj.fee,bank_fee_rate=form.cleaned_data.get("fee_rate"))
                 attach(r,month,entry=obj)
             audit(u,f"{'Edited' if pk else 'Added'} {kind} #{obj.pk} · {getattr(obj,'title',obj)} · {', '.join(form.changed_data)}")
-            messages.success(r,"Saved.")
+            if isinstance(obj, ChartAccount):
+                messages.success(r,f"Account saved with code {obj.code}.")
+            else:
+                messages.success(r,"Saved.")
             return redirect(base)
         return render(r,"business.html",locals())
 
@@ -573,13 +652,22 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     if "csv" in q:
         return download_csv(rows,month)
     summary=cash_summary(rows)
+    if page in ("Reports","Expenses"):
+        vat_month=vat_summary(rows)
+        quarter=(first.month-1)//3+1
+        qstart=first.replace(month=3*quarter-2)
+        qend=month_shift(qstart,3)
+        quarter_rows=ledger.filter(kind="Expense",day__gte=qstart,day__lt=qend)
+        vat_quarter=vat_summary(quarter_rows)
+        if "vatcsv" in q:
+            return download_csv(vat_quarter["entries"],f"{first.year}-Q{quarter}-VAT")
     missed=ledger.filter(php=None)
     if q.get("pending"):
         rows=list(missed)
     search=q.get("search","").strip()
     if search:
         rows=ledger.filter(Q(title__icontains=search)|Q(category__icontains=search)|
-            Q(notes__icontains=search)|Q(account__name__icontains=search)|Q(account__provider__icontains=search)|
+            Q(invoice_ref__icontains=search)|Q(supplier_tin__icontains=search)|Q(notes__icontains=search)|Q(account__name__icontains=search)|Q(account__provider__icontains=search)|
             Q(financefile__name__icontains=search)).distinct()
     for item in rows:
         item.files=list(item.financefile_set.all())

@@ -159,6 +159,22 @@
     field.hidden = true;
     field.form.addEventListener('submit',sync);
     editor.on('text-change',() => {sync(); field.dispatchEvent(new Event('input'));});
+    const copy = document.getElementById('copy-overview');
+    if(copy && field.name==='content'){
+      copy.hidden=false;
+      copy.onclick=()=>{
+        if(field.value && !confirm('Replace the lesson text in this editor with the saved training description? Review it before saving. The cover and resources will stay in place.'))return;
+        const data=editor.clipboard.convert({html:document.getElementById('saved-overview').innerHTML});
+        if(!data.length())return;
+        editor.history.cutoff();
+        editor.setContents(data,'user');
+        editor.history.cutoff();
+        editor.setSelection(0,0);
+        editor.root.scrollTop=0;
+        sync();
+        document.getElementById('copied-info').textContent='Copied into this lesson. Review the text and estimated duration, then choose Save & view lesson. Undo restores the previous text before saving.';
+      };
+    }
     expand.onclick = () => {
       const open = wrap.classList.toggle('expanded');
       expand.setAttribute('aria-expanded',String(open));

@@ -1,0 +1,11 @@
+<div id="series-editor" hidden>
+  <div class="lr"><h2 class="wide">Videos</h2><b class="tag" id="series-total"></b></div>
+  <p>Use the lesson text above for your introduction. Add instructions between videos using each description.</p>
+  {{clipset.management_form}}
+  <div id="clips">{% for clip in clipset %}{% include "video_fields.html" %}{% endfor %}</div>
+  <template id="video-template">{% include "video_fields.html" with clip=clipset.empty_form %}</template>
+  <button type="button" id="add-clip">＋ Add video</button>
+  <label for="id_practice">Optional practice</label>{{form.practice}}
+  <small>Check each video to finish the lesson. Practice is optional.</small>
+</div>
+<script defer src="/static/training/series.js"></script>

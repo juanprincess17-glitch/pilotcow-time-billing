@@ -1,0 +1,17 @@
+<section id="expense-vat" style="font-variant-numeric:tabular-nums">
+<div class="flex"><h2>VAT on expenses</h2><a href="{{base}}&vatcsv=1">Download Q{{quarter}} CSV ↓</a></div>
+<div class="table"><table style="min-width:580px">
+<thead><tr><th>Payment period</th><th style="text-align:right">VAT paid</th><th style="text-align:right">Marked claimable</th><th style="text-align:right">Not marked</th></tr></thead>
+<tbody>
+<tr><td>{{first|date:"F Y"}}</td><td align="right"><b>₱{{vat_month.paid|floatformat:"2g"}}</b></td><td align="right">₱{{vat_month.claimable|floatformat:"2g"}}</td><td align="right">₱{{vat_month.other|floatformat:"2g"}}</td></tr>
+<tr><td>Q{{quarter}} · {{first|date:"Y"}}</td><td align="right"><b>₱{{vat_quarter.paid|floatformat:"2g"}}</b></td><td align="right">₱{{vat_quarter.claimable|floatformat:"2g"}}</td><td align="right">₱{{vat_quarter.other|floatformat:"2g"}}</td></tr>
+</tbody></table></div>
+<small>VAT is included once in cash spending. Claimable amounts reflect your selections. Calendar quarters use payment dates. Confirm tax eligibility and filing periods with your accountant.</small>
+{% if vat_quarter.missing %}<p class="hint">{{vat_quarter.missing}} expense{{vat_quarter.missing|pluralize}} in Q{{quarter}} without VAT information.</p>{% endif %}
+<details><summary style="cursor:pointer;padding-top:12px">Q{{quarter}} · View {{vat_quarter.entries|length}} invoice{{vat_quarter.entries|length|pluralize}} with VAT ⌄</summary>
+{% for v in vat_quarter.entries %}
+<div class="flex line"><div><b>{{v.title}}</b><small>{{v.day|date:"M j"}} · {{v.invoice_ref|default:"No invoice number"}} {% if v.supplier_tin %}· TIN {{v.supplier_tin}}{% endif %}</small></div>
+<div style="margin-left:auto;text-align:right"><b>VAT ₱{{v.vat_php|floatformat:"2g"}}</b><small>Before VAT ₱{{v.before_vat_php|floatformat:"2g"}} · Total ₱{{v.php|floatformat:"2g"}}{% if v.vat_claimable %} · Marked claimable{% endif %}</small></div>
+<a href="?page=Ledger&add=Expense&record={{v.id}}&month={{v.day|date:'Y-m'}}">Edit ↗</a></div>
+{% endfor %}</details>
+</section>

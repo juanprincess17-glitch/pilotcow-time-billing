@@ -31,6 +31,7 @@
 {% elif mode == "editor" %}
 <section><form method="post" id="course">{% csrf_token %}<input type="hidden" name="act" value="course">{{form.errors}}
 <div class="lr"><div class="wide"><label>Training title</label>{{form.title}}</div><div class="wide"><label>Category　<a href="#newcat" onclick="document.getElementById('newcat').open=true">＋ New category</a></label>{{form.category}}</div></div>
+<p class="soft">This overview appears above the cover in My Trainings. To change the text below the cover, save here, then choose <b>Edit lesson</b> in the Lessons list.</p>
 <div class="write">{{form.description}}{% include "training_editor.html" with caption="Description" %}</div>
 <div class="lr"><button class="cta">{{course|yesno:"Save changes,Save draft"}}</button><button name="add">Save & add lesson →</button></div></form>
 <details id="newcat"><summary>Add a category here</summary><form id="quick">{% csrf_token %}<input type="hidden" name="act" value="quickcat">{{category_form.as_p}}<button>Create category</button><p></p></form></details>
@@ -41,30 +42,37 @@ document.querySelector('#quick').onsubmit=async function(e){
  document.getElementById('id_category').add(new Option(data.name,data.id,true,true));this.reset();this.parentElement.open=false;
 }
 </script></section>
-{% if course %}<section><div class="lr"><h2 class="wide">Lessons · {{info.minutes|training_time}}</h2><span class="tag">{{course.status}}</span><a href="{{edit}}&add">＋ Add lesson</a></div>
+{% if course %}<section><div class="lr"><h2 class="wide">Lessons · {{info.seconds|video_time}}</h2><span class="tag">{{course.status}}</span><a href="{{edit}}&add">＋ Add lesson</a></div>
 {% for l in info.lessons %}<form class="lr stripe" method="post" action="{{edit}}&lesson={{l.id}}">{% csrf_token %}<input type="hidden" name="act" value="move">
-<b>{{forloop.counter}}</b><div class="wide">{{l.title}}<small>{{l.kind}} · {{l.minutes|training_time}}</small></div>
+<b>{{forloop.counter}}</b><div class="wide">{{l.title}}<small>{{l.get_kind_display}} · {{l.duration_seconds|video_time}}</small></div>
 {% if not forloop.first %}<button name="step" value="up">↑</button>{% endif %}{% if not forloop.last %}<button name="step" value="down">↓</button>{% endif %}
-<a href="{{edit}}&lesson={{l.id}}">Edit</a><a href="{{mine}}&course={{course.id}}&lesson={{l.id}}&preview">Preview</a></form>{% empty %}Add your first lesson to publish this training.{% endfor %}
+<a href="{{edit}}&lesson={{l.id}}">Edit lesson</a><a href="{{mine}}&course={{course.id}}&lesson={{l.id}}&preview">Preview</a></form>{% empty %}Add your first lesson to publish this training.{% endfor %}
 <form method="post" class="lr">{% csrf_token %}<input type="hidden" name="act" value="status">
 {% if course.status != "Archived" %}<button name="status" value="Archived">Archive</button>{% endif %}
 {% if course.status == "Published" %}<a class="cta" href="?page=Assign&course={{course.id}}">Assign</a>{% elif info.lessons %}<input type="hidden" name="status" value="Published"><button>Publish</button><button class="cta" name="assign">Publish & assign →</button>{% endif %}</form></section>{% endif %}
 {% elif mode == "lesson" %}
 <a href="{{edit}}">{{course}}</a>
-<form method="post" enctype="multipart/form-data" id="lessonform">{% csrf_token %}{{form.errors}}
+<form method="post" enctype="multipart/form-data" id="lessonform">{% csrf_token %}<input type="hidden" name="act" value="lesson">{{form.errors}}{{clipset.non_form_errors}}
 <div class="pair"><section><label>Lesson title</label>{{form.title}}<label>Lesson type</label>{{form.kind}}
 <div id="provider"><label>Video URL</label>{{form.url}}<small>ClickUp opens in a new tab. Upload an MP4 for playback here.</small></div>
 <div id="mp"><label>Upload MP4 · up to 80 MB</label><input name="video" type="file" accept="video/mp4"></div>
 <div id="photo"><label>Featured image · optional</label><input name="image" type="file" accept="image/jpeg,image/png,image/webp"></div>
-{% for f in lesson.files.all %}{% if f.role != "resource" %}<label><input type="checkbox" name="remove" value="{{f.id}}"> Remove {{f.name}}</label>{% endif %}{% endfor %}
-<div class="write">{{form.content}}{% include "training_editor.html" with caption="Reading content or instructions" %}</div></section>
-<div><section><h3>Estimated duration</h3>{{form.minutes.as_hidden}}
+{% for f in lesson.files.all %}{% if f.role != "resource" and f.role != "clip" %}<label><input type="checkbox" name="remove" value="{{f.id}}"> Remove {{f.name}}</label>{% endif %}{% endfor %}
+<p class="soft" id="intro-help">This text appears below the image or video in My Trainings.</p>
+{% if saved_overview %}
+<template id="saved-overview">{{saved_overview}}</template>
+<button type="button" id="copy-overview" hidden>Copy saved training description into lesson</button>
+<small id="copied-info" role="status"></small>
+{% endif %}
+<div class="write">{{form.content}}{% include "training_editor.html" with caption="Reading content or instructions" %}</div>
+{% include "series_editor.html" %}</section>
+<div><section id="single-duration"><h3>Estimated duration</h3>{{form.minutes.as_hidden}}
 <div class="lr"><label class="wide" style="flex-basis:72px">Hours<input id="durationHours" type="number" min="0" max="99999"></label>
 <label class="wide" style="flex-basis:72px">Minutes<input id="durationMinutes" type="number" min="0" max="59"></label></div><small id="estimate">Editable. Reading time uses 200 words per minute. For videos, enter minutes if detection is unavailable.</small><div id="yt"></div></section>
 <section><h3>Resource files</h3><input type="file" name="resource" multiple><small>Up to 10 MB per file</small>
 {% for f in lesson.files.all %}{% if f.role == "resource" %}<label><input type="checkbox" name="remove" value="{{f.id}}"> Remove {{f.name}}</label>{% endif %}{% endfor %}</section>
 <section><h3>Useful links</h3><small>One per line, e.g. Brand guide | https://example.com</small>{{form.links}}</section>
-<button class="cta" name="act" value="lesson">Save lesson</button></div></div></form>
+<div class="lr"><button type="submit">Save lesson</button><button class="cta" name="view" value="1">Save &amp; view lesson →</button></div></div></div></form>
 <script>
 (()=>{
 const f=document.querySelector('#lessonform'), k=f.elements.kind,m=f.elements.minutes,t=f.elements.content,url=f.elements.url;
@@ -117,24 +125,25 @@ url.onchange=()=>{
 <section class="lr"><div class="wide">Assignments<h2>{{total}}</h2></div><div class="wide">Completed<h2>{{complete}}</h2></div><div class="wide">In progress<h2>{{started}}</h2></div><div class="wide">Not started<h2>{{remaining}}</h2></div></section>
 <section><h2>Progress by employee</h2>
 {% for person,rows,n,pct in groups %}<details><summary><div class="lr"><b class="wide">{{person.get_full_name|default:person.username}}</b><progress max="100" value="{{pct}}"></progress>{{pct}}% <span class="tag">{{n}} of {{rows|length}} complete</span></div></summary>
-{% for entry,row in rows %}<details class="stripe"><summary>{{row.course}} {% if row.course.status != 'Published' %}· {{row.course.status}}{% endif %} · {{row.count}}/{{row.total}} lessons · {{row.minutes|training_time}} · {{row.state}} {{row.completed|date:"M j, Y"}}
+{% for entry,row in rows %}<details class="stripe"><summary>{{row.course}} {% if row.course.status != 'Published' %}· {{row.course.status}}{% endif %} · {{row.count}}/{{row.total}} lessons · {{row.seconds|video_time}} · {{row.state}} {{row.completed|date:"M j, Y"}}
 {% if entry.due and not row.completed %} · {% if entry.due < today %}Overdue{% else %}Due{% endif %} {{entry.due}}{% endif %}</summary>
-{% for l in row.lessons %}<p>{{l.title}} · {% if l.finished %}✓ Completed{% else %}Pending{% endif %}</p>{% endfor %}</details>{% endfor %}</details>{% empty %}No employee assignments yet.{% endfor %}</section>
+{% for l in row.lessons %}<p>{{l.title}} · {% if l.video_count %}{{l.checked}}/{{l.video_count}} videos · {% endif %}{% if l.finished %}✓ Completed{% else %}Pending{% endif %}</p>{% endfor %}</details>{% endfor %}</details>{% empty %}No employee assignments yet.{% endfor %}</section>
 {% elif page == "Trainings" and course %}
 {% if preview %}<a href="{{edit}}">← Back to editor · Preview only</a>{% endif %}
-<h2>{{course}}</h2>{% if enrollment.due %}<p>Due {{enrollment.due}}</p>{% endif %}<details><summary>Training description</summary><div class="ql-editor formatted">{{description_html}}</div></details>
+<h2>{{course}}</h2>{% if enrollment.due %}<p>Due {{enrollment.due}}</p>{% endif %}{% if description_html %}<details class="soft"><summary>▸ Training description · Click to open or close</summary><div class="ql-editor formatted">{{description_html}}</div></details>{% endif %}
 {% if enrollment.instructions %}<div class="ql-editor formatted soft">{{instructions_html}}</div>{% endif %}
 <div class="pair"><section>
-{% if lesson %}<h2>{{lesson.title}}</h2><p>{{lesson.kind}} · {{lesson.minutes|training_time}}</p>
+{% if lesson %}<div class="lr"><h2 class="wide">{{lesson.title}}</h2>{% if staff %}<a href="{{edit}}&lesson={{lesson.pk}}">Edit lesson ↗</a>{% endif %}</div><p>{{lesson.get_kind_display}} · {{lesson.duration_seconds|video_time}}</p>
 {% for file in assets %}{% if file.role == "image" %}<img alt="{{lesson.title}}" src="{{mine}}&file={{file.id}}">{% elif file.role == "video" %}<video controls playsinline preload="metadata" src="{{mine}}&file={{file.id}}"></video>{% endif %}{% endfor %}
 {% if video_id %}<iframe allowfullscreen title="{{lesson.title}}" src="https://www.youtube-nocookie.com/embed/{{video_id}}"></iframe>{% endif %}
 {% if lesson.url %}<p><a href="{{lesson.url}}" target="_blank" rel="noopener">Open in {{lesson.kind}} ↗</a></p>{% endif %}
 <div class="ql-editor formatted">{{content}}</div>
+{% if lesson.kind == "Series" %}{% include "series_reader.html" %}{% endif %}
 {% if not preview %}{% if lesson.finished %}<p class="tag">✓ Lesson complete</p>{% if info.next %}<a href="{{mine}}&course={{course.pk}}">Continue training →</a>{% else %}<h3>Great work! You finished this training.</h3>{% endif %}
-{% else %}<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}<br><button name="act" value="done" class="cta">✓ Mark lesson complete</button></form>{% endif %}{% endif %}
+{% elif lesson.kind != "Series" %}<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}<br><button name="act" value="done" class="cta">✓ Mark lesson complete</button></form>{% endif %}{% endif %}
 {% else %}No lessons yet.{% endif %}</section>
 <div><section><h3>{{info.count}} of {{info.total}} lessons complete</h3><progress max="100" value="{{info.percent}}"></progress>
-{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}><a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{{forloop.counter}}. {{l.title}} · {{l.minutes|training_time}} {% if l.finished %}✓{% endif %}</a></p>{% endfor %}</section>
+{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}><a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{{forloop.counter}}. {{l.title}} · {{l.duration_seconds|video_time}} {% if l.finished %}✓{% endif %}</a></p>{% endfor %}</section>
 {% for file in assets %}{% if file.role == "resource" %}<p><a href="{{mine}}&file={{file.id}}">↓ {{file.name}}</a></p>{% endif %}{% endfor %}
 {% for label,url in links %}<p><a href="{{url}}" target="_blank" rel="noopener noreferrer">{{label}} ↗</a></p>{% endfor %}</div></div>
 {% else %}
@@ -145,18 +154,18 @@ url.onchange=()=>{
 <select class="wide" name="status"><option value="">All statuses</option>{% for state in statuses %}<option {% if q.status == state %}selected{% endif %}>{{state}}</option>{% endfor %}</select>
 <button class="cta">Search</button><a href="?page={{page}}">Reset</a></form>
 {% for cat,rows in grouped.items %}<details open><summary class="soft"><b style="color:{{cat.color}}">{{cat.icon}}</b>　{{cat}} · {{rows|length}}</summary>
-{% for row in rows %}<div class="lr stripe"><div class="wide"><b>{{row.course}}</b><small>{{row.total}} lesson{{row.total|pluralize}} · {{row.minutes|training_time}} {% if row.assignment.due %}· Due {{row.assignment.due}}{% endif %}</small></div>
+{% for row in rows %}<div class="lr stripe"><div class="wide"><b>{{row.course}}</b><small>{{row.total}} lesson{{row.total|pluralize}} · {{row.seconds|video_time}} {% if row.assignment.due %}· Due {{row.assignment.due}}{% endif %}</small></div>
 {% if page == "Library" %}<span class="tag">{{row.course.status}}</span>{{row.assigned}} assigned <a href="{{library}}&course={{row.course.id}}">Edit</a>
 {% if row.course.status == "Published" %}<a class="cta" href="?page=Assign&course={{row.course.id}}">Assign</a>{% endif %}
 {% else %}<progress max="100" value="{{row.percent}}"></progress>{{row.count}}/{{row.total}} · {{row.state}}
-<a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.count %}Continue{% else %}Start{% endif %} →</a>{% endif %}</div>{% endfor %}</details>
+<a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.state == "In progress" %}Continue{% else %}Start{% endif %} →</a>{% endif %}</div>{% endfor %}</details>
 {% empty %}<p>No trainings to show.</p>{% endfor %}</section>
 {% if history %}<section><details><summary>Archived training history · {{history|length}}</summary>
 {% for item in history %}<p>{{item.course}} · {{item.count}}/{{item.total}} lessons · {{item.state}} {{item.completed|date:"M j, Y"}}</p>{% endfor %}</details></section>{% endif %}
 {% endif %}</div>
 {% if mode or page == 'Assign' %}
 <script src="/static/training/quill.js"></script>
-<script src="/static/training/editor.js?v=17"></script>
+<script src="/static/training/editor.js?v=18"></script>
 {% endif %}
 <script src="/static/training/reader.js?v=17"></script>
 {% endblock %}

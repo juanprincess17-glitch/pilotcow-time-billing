@@ -1,0 +1,18 @@
+<fieldset class="clip-card soft" style="border:0;min-width:0;margin:16px 0">
+  {{clip.id}}{{clip.ORDER.as_hidden}}{{clip.DELETE.as_hidden}}
+  <div class="lr"><b class="wide clip-title"></b>
+    <button type="button" data-step="-1" aria-label="Move up">↑</button>
+    <button type="button" data-step="1" aria-label="Move down">↓</button>
+    <button type="button" data-remove>Remove</button>
+  </div>
+  {{clip.errors}}
+  <label>Video title{{clip.title}}</label>
+  <div class="lr">
+    <label class="wide">Source{{clip.source}}</label>
+    <label class="wide">Duration (M:SS or H:MM:SS){{clip.runtime}}</label>
+  </div>
+  <label class="remote">Video URL{{clip.url}}</label>
+  <label class="local">MP4 · up to 80 MB per video{{clip.upload}}<small>{{clip.instance.asset.name}}</small></label>
+  <small class="duration-note"></small><div class="probe"></div>
+  <label>Description or instructions{{clip.description}}</label>
+</fieldset>

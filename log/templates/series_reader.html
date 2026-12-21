@@ -1,0 +1,22 @@
+{% load training_time %}
+<div class="lr soft"><b class="wide">{{watched|length}} of {{clips|length}} videos complete</b>
+<progress value="{{watched|length}}" max="{{clips|length}}"></progress></div>
+{% for clip in clips %}
+<details id="clip-{{clip.pk}}" class="stripe video-part" {% if clip == resume %}open{% endif %}>
+<summary><div class="lr"><span class="tag">{% if clip.watched %}✓{% else %}{{forloop.counter|stringformat:"02d"}}{% endif %}</span>
+<b class="wide">{{clip.title}}</b> {{clip.seconds|video_time}} <span aria-hidden="true">⌄</span></div></summary>
+{% if clip.youtube_id %}<iframe loading="lazy" title="{{clip.title}}" allowfullscreen src="https://www.youtube-nocookie.com/embed/{{clip.youtube_id}}"></iframe>
+{% elif clip.asset_id %}<video controls playsinline preload="none" src="{{mine}}&file={{clip.asset_id}}"></video>{% endif %}
+{% if clip.url %}<a href="{{clip.url}}" target="_blank" rel="noopener">Open in {{clip.source}} ↗</a>{% endif %}
+<p class="pre">{{clip.description}}</p>
+{% if not preview %}<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">
+{% csrf_token %}<input type="hidden" name="act" value="video"><input type="hidden" name="video" value="{{clip.pk}}">
+<label><input type="checkbox" name="watched" {% if clip.watched %}checked{% endif %} onchange="this.form.requestSubmit()"> I’ve finished this video</label>
+<noscript><button>Save progress</button></noscript></form>{% endif %}
+</details>
+{% endfor %}
+<div id="series-finished">{% if lesson.practice %}<div class="soft"><b>Optional practice</b><p class="pre">{{lesson.practice}}</p></div>{% endif %}</div>
+{% if not lesson.finished %}<small>Checking the last video completes this lesson. Your place is saved after each check.</small>{% endif %}
+<script>document.querySelectorAll('.video-part').forEach(part=>part.addEventListener('toggle',()=>{
+ if(!part.open){part.querySelector('video')?.pause();const frame=part.querySelector('iframe');if(frame)frame.src=frame.src}
+}));</script>
