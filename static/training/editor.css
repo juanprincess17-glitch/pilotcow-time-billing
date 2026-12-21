@@ -1,0 +1,32 @@
+.learn .pair>*{min-width:0}
+.learn .write{position:relative;margin:12px 0 18px;min-width:0}
+.learn .write.expanded{position:fixed;inset:3vh 4vw;background:#fff;padding:16px 22px;z-index:9999;border-radius:18px;box-shadow:0 0 0 100vw #25123580;overflow:auto;margin:0}
+.learn .write .ql-toolbar{border:1px solid #dad1e9;background:#f9f7fd;border-radius:12px 12px 0 0;padding:6px;display:flex;flex-wrap:wrap;gap:4px}
+.learn .write .ql-formats{margin:0;display:flex;align-items:center;padding:0 3px;border-right:1px solid #e3dcef}
+.learn .write .ql-toolbar button{padding:5px;width:29px;height:29px;box-shadow:none;font:18px Arial;color:#532276;border:0;background:none;border-radius:5px}
+.learn .write .ql-toolbar button:is(.ql-active,:hover,:focus-visible){background:#eadefa}
+.learn .write .ql-toolbar button svg{stroke:none;display:block;width:19px;height:19px}
+.learn .write .ql-toolbar .ql-picker svg{stroke:none}
+.learn .write .ql-toolbar select{display:none}
+.learn .ql-toolbar.ql-snow .ql-picker.ql-header{width:100px}
+.learn .ql-header .ql-picker-label:before,.learn .ql-header .ql-picker-item:before{content:"Normal"}
+.learn .ql-header [data-value="1"]:before{content:"H1"!important}
+.learn .ql-header [data-value="2"]:before{content:"H2"!important}
+.learn .ql-header [data-value="3"]:before{content:"H3"!important}
+.learn .write .doc{border:1px solid #dad1e9;border-top:none;border-radius:0 0 12px 12px;height:auto}
+.learn .write .ql-editor{min-height:220px;max-height:52vh;overflow:auto}
+.learn .expanded .ql-editor{height:calc(94vh - 210px);max-height:none}
+.learn .ql-editor{font:15px/1.65 Inter,"Segoe UI",Arial,sans-serif;color:#302147;overflow-wrap:anywhere;white-space:pre-wrap}
+.learn .formatted{height:auto;overflow:visible;padding:12px 0}
+.learn .formatted.soft{padding:16px}
+.learn .ql-editor h1{font-size:1.85em}
+.learn .ql-editor h2{font-size:1.5em}
+.learn .ql-editor h3{font-size:1.2em}
+.learn .ql-editor blockquote{border-left:4px solid #9c72bd;padding-left:12px;margin:6px 0}
+.learn .ql-editor a,.learn .ql-tooltip a{display:inline;color:#772286;text-decoration:underline}
+.learn .ql-editor .ql-ui{color:inherit}
+.learn .write .ql-tooltip{white-space:normal;max-width:100%;z-index:5}
+.learn .write .ql-tooltip input[type=text]{display:none}
+.learn .write .ql-tooltip.ql-editing input[type=text]{display:inline-block;width:65%;height:36px}
+.learn .ql-editor ol,.learn .ql-editor li{list-style:none}
+.learn .write .ql-picker-options{z-index:6}

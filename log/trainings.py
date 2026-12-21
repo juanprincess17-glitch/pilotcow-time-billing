@@ -15,8 +15,7 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.http import Http404, StreamingHttpResponse, HttpResponse
 from django.shortcuts import get_object_or_404 as get, redirect, render
-from django.utils.html import escape
-from django.utils.safestring import mark_safe
+from .training_text import clean_document, plain, richtext
 from PIL import Image
 
 from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, LessonFile, LessonChunk
@@ -47,21 +46,6 @@ def youtube(url):
     return code if re.fullmatch(r"[\w-]{11}",code,re.ASCII) else ""
 
 
-def richtext(value):
-    # Escape first. Only insert fixed HTML tags for supported formatting.
-    parts = []
-    for line in value.splitlines():
-        line = str(escape(line))
-        line = re.sub(r"\*\*(.+?)\*\*",r"<strong>\1</strong>",line)
-        line = re.sub(r"\*(.+?)\*",r"<em>\1</em>",line)
-        if line.startswith("## "):
-            line = "<h3>"+line[3:]+"</h3>"
-        if line.startswith("- "):
-            line = "• "+line[2:]
-        parts.append(line)
-    return mark_safe("<br>".join(parts))
-
-
 def resources(value):
     for line in value.splitlines():
         if line.strip():
@@ -86,6 +70,9 @@ class CategoryForm(forms.ModelForm):
 
 
 class CourseForm(forms.ModelForm):
+    def clean_description(self):
+        return clean_document(self.cleaned_data["description"])
+
     class Meta:
         model = Training
         fields = ("title","category","description")
@@ -93,6 +80,9 @@ class CourseForm(forms.ModelForm):
 
 
 class LessonForm(forms.ModelForm):
+    def clean_content(self):
+        return clean_document(self.cleaned_data["content"])
+
     class Meta:
         model = Lesson
         fields = ("title","kind","url","content","minutes","links")
@@ -112,7 +102,7 @@ class LessonForm(forms.ModelForm):
         if kind=="Reading" and not data.get("content"):
             self.add_error("content","Enter reading content.")
         if not data.get("minutes"):
-            data["minutes"] = max(1,(len(data.get("content","").split())+199)//200) if kind=="Reading" else None
+            data["minutes"] = max(1,(len(plain(data.get("content","")).split())+199)//200) if kind=="Reading" else None
         list(resources(data.get("links","")))
         return data
 
@@ -283,6 +273,7 @@ def screen(r,page,nav,admin_groups):
                     return redirect(edit)
                 except ValidationError as exc:
                     form.add_error(None,exc)
+            initial_html = richtext(form["content"].value() or "")
             mode="lesson"
         elif course or "new" in q:
             form = CourseForm(post,instance=course)
@@ -290,6 +281,7 @@ def screen(r,page,nav,admin_groups):
             if action=="course" and form.is_valid():
                 obj = form.save()
                 return redirect(library+f"&course={obj.pk}"+("&add=1" if "add" in post else ""))
+            initial_html = richtext(form["description"].value() or "")
             mode="editor"
     if page=="Assign":
         if action=="assign":
@@ -304,10 +296,11 @@ def screen(r,page,nav,admin_groups):
                 with transaction.atomic():
                     for person in recipients:
                         Enrollment.objects.update_or_create(user=person,training=selected,
-                            defaults=dict(due=due,instructions=post.get("instructions","")))
+                            defaults=dict(due=due,instructions=clean_document(post.get("instructions",""))))
                 messages.success(r,"Training assigned. Existing lesson progress was kept.")
                 return redirect("/?page=Progress")
             messages.error(r,"Select at least one employee.")
+            initial_html = richtext(post.get("instructions",""))
     if page=="Progress":
         data = LessonDone.objects.filter(user__is_staff=False)
         done = {(i.user_id,i.lesson_id):i.finished for i in data}
@@ -334,6 +327,8 @@ def screen(r,page,nav,admin_groups):
             info = summary(course,user,done)
             enrollment = course.enrollments.filter(user=user).first()
             if page=="Trainings":
+                description_html = richtext(course.description)
+                instructions_html = richtext(enrollment.instructions) if enrollment else ""
                 preview = course.status!="Published" or "preview" in q
                 lesson = lesson or info["next"] or course.lessons.first()
                 if lesson:
@@ -367,4 +362,11 @@ def screen(r,page,nav,admin_groups):
                     row["assigned"] = item.employee_count
                 grouped.setdefault(item.category,[]).append(row)
             statuses = ["Draft","Published","Archived"] if page=="Library" else ["Not started","In progress","Completed"]
-    return render(r,"trainings.html",locals())
+    response = render(r,"trainings.html",locals())
+    # YouTube requires the embedding origin for playback and the duration probe.
+    # Keep Django's same-origin default elsewhere, including non-video lessons.
+    if (page == "Trainings" and lesson and lesson.kind == "YouTube") or (
+        page == "Library" and course and (lesson or "add" in q)
+    ):
+        response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response

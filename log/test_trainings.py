@@ -91,6 +91,10 @@ class TrainingTests(TestCase):
         edit=url+f"&course={t.pk}"
         for title,kind,link in (("One","YouTube","https://youtu.be/abcdefghijk"),("Two","ClickUp","https://app.clickup.com/t/123")):
             self.assertEqual(c.post(edit+"&add",dict(title=title,kind=kind,url=link,act="lesson")).status_code,302)
+        video = t.lessons.first()
+        policy = "strict-origin-when-cross-origin"
+        self.assertEqual(c.get(edit+"&add")["Referrer-Policy"], policy)
+        self.assertEqual(c.get(url)["Referrer-Policy"], "same-origin")
         second=t.lessons.last()
         c.post(edit+f"&lesson={second.id}",dict(act="move",step="up"))
         self.assertEqual(t.lessons.first(),second)
@@ -99,7 +103,45 @@ class TrainingTests(TestCase):
         self.assertEqual(t.enrollments.count(),2)
         self.assertContains(c.get("/?page=Trainings&category="+str(cat)),"Writing")
         c.force_login(b)
+        view = f"/?page=Trainings&course={t.pk}&lesson="
+        player = c.get(view+str(video.pk), secure=True)
+        self.assertContains(player, "youtube-nocookie.com/embed/abcdefghijk")
+        self.assertEqual(player["Referrer-Policy"], policy)
+        self.assertEqual(c.get(view+str(second.pk))["Referrer-Policy"], "same-origin")
         self.assertContains(c.get("/?page=Dashboard"),"My Trainings · 1 pending")
         c.force_login(admin)
         c.post(edit,dict(act="status",status="Archived"))
         self.assertFalse(pending(a).exists())
+
+    def test_editor_round_trip(self):
+        admin=User.objects.create_user("owner",is_staff=True)
+        employee=User.objects.create_user("student")
+        c=self.client
+        c.force_login(admin)
+        t=Training.objects.create(title="Training",category=TrainingCategory.objects.first(),status="Published")
+        l=t.lessons.create(kind="Reading",title="Lesson",minutes=157,content="**Course structure**")
+        edit=f"/?page=Library&course={t.pk}"
+        lesson=edit+f"&lesson={l.pk}"
+        self.assertContains(c.get(lesson),"<strong>Course structure</strong>")
+        value='<!--pilotcow-rich-v1--><h2 class="ql-align-center"><strong>Overview</strong></h2><p><em>Introduction</em></p>'
+        self.assertEqual(c.post(lesson,dict(act="lesson",title=l.title,kind=l.kind,content=value,minutes=157)).status_code,302)
+        self.assertContains(c.get(lesson),'<h2 class="ql-align-center"><strong>Overview</strong></h2>')
+        c.post(edit,dict(act="course",title=t.title,category=t.category_id,description=value))
+        c.post("/?page=Assign",dict(act="assign",training=t.id,person=employee.pk,instructions=value))
+        c.force_login(employee)
+        view=c.get(f"/?page=Trainings&course={t.pk}")
+        self.assertContains(view,'<h2 class="ql-align-center"><strong>Overview</strong></h2>',count=3)
+        self.assertContains(view,"2h 37min")
+        self.assertNotContains(view,'pilotcow-rich-v1')
+        t.lessons.create(title="Other",kind="Reading",minutes=1993)
+        self.assertContains(c.get("/?page=Trainings"),"35h 50min")
+
+    def test_text(self):
+        from .training_text import richtext,PREFIX
+        from .templatetags.training_time import training_time
+        self.assertEqual(training_time(37),"37min")
+        self.assertEqual(training_time(60),"1h")
+        self.assertEqual(training_time(65),"1h 05min")
+        self.assertEqual(training_time(None),"—")
+        value=richtext(PREFIX+'<p onclick="bad"><img src=x><a href="javascript:bad">Keep</a></p>')
+        self.assertEqual(value,"<p><a>Keep</a></p>")
