@@ -17,7 +17,7 @@
 @media(max-width:850px){.learn .pair{grid-template-columns:1fr}.learn section{padding:15px}.learn .lr{gap:8px}}
 </style>
 <link rel="stylesheet" href="/static/training/quill.snow.css">
-<link rel="stylesheet" href="/static/training/editor.css">
+<link rel="stylesheet" href="/static/training/editor.css?v=17">
 <div class="learn">
 <div class="lr"><h1 class="wide">{% if mode == 'lesson' %}{{lesson|yesno:"Edit lesson,Add lesson"}}{% elif mode == 'editor' %}{{course|yesno:"Edit training,Create training"}}{% else %}{{page_title}}{% endif %}</h1>
 {% if page == "Library" and not mode %}<a class="cta" href="{{library}}&new">＋ Create training</a>{% elif mode %}<a href="{% if mode == 'lesson' %}{{edit}}{% else %}{{library}}{% endif %}">← Back</a>{% elif course %}<a href="/?page={{page}}">View all →</a>{% endif %}</div>
@@ -156,6 +156,7 @@ url.onchange=()=>{
 {% endif %}</div>
 {% if mode or page == 'Assign' %}
 <script src="/static/training/quill.js"></script>
-<script src="/static/training/editor.js"></script>
+<script src="/static/training/editor.js?v=17"></script>
 {% endif %}
+<script src="/static/training/reader.js?v=17"></script>
 {% endblock %}

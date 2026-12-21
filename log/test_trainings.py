@@ -145,3 +145,15 @@ class TrainingTests(TestCase):
         self.assertEqual(training_time(None),"—")
         value=richtext(PREFIX+'<p onclick="bad"><img src=x><a href="javascript:bad">Keep</a></p>')
         self.assertEqual(value,"<p><a>Keep</a></p>")
+
+    def test_structured_description(self):
+        from .training_text import PREFIX, clean_document, richtext
+        src = ('<h2>Tools</h2><table><tbody><tr><td data-row="pc-1">Model</td>'
+               '<td data-row="pc-1">Task</td></tr></tbody></table>'
+               '<p class="ql-panel-prompt">Summarize these notes</p>'
+               '<p class="ql-panel-tip">Keep a copy</p>')
+        self.assertEqual(richtext(clean_document(PREFIX + src)),src)
+        self.assertEqual(richtext(PREFIX + '<img src="https://example.org/test.png">'),"")
+        self.assertEqual(richtext(PREFIX + '<img src="data:image/svg+xml;base64,AAAA">'),"")
+        self.assertEqual(richtext(PREFIX + '<td data-row="x" onclick="bad">Text</td>'),
+                         '<td data-row="x">Text</td>')
