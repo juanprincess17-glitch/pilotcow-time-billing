@@ -419,6 +419,43 @@ def screen(r,page,nav,admin_groups):
     library = "/?page=Library"
     edit = library+f"&course={course.pk}" if course else library
     mine = "/?page=Trainings"
+    if page=="Library" and action in ("delete_training","delete_lesson","transfer_lesson"):
+        if not staff or not course or (action=="delete_training") != (lesson is None):
+            raise PermissionDenied
+        target = lesson or course
+        if post.get("confirm") != str(target.pk):
+            raise PermissionDenied
+        with transaction.atomic():
+            source = get(Training.objects.select_for_update(), pk=course.pk)
+            if action=="delete_training":
+                source.delete()
+                messages.success(r, "Training deleted.")
+                return redirect(library)
+            item = get(Lesson.objects.select_for_update(), pk=lesson.pk, training=source)
+            if action=="transfer_lesson":
+                if not re.fullmatch(r"[0-9]{1,18}", post.get("destination","")):
+                    raise Http404
+                destination = get(Training.objects.select_for_update().exclude(pk=source.pk),
+                                  pk=post.get("destination"))
+                last = destination.lessons.order_by("-position").values_list("position",flat=True).first()
+                item.position = 0 if last is None else last + 1
+                item.training = destination
+                item.save(update_fields=["training","position"])
+                messages.success(r, f"Lesson moved to {destination.title}.")
+                edit = library+f"&course={destination.pk}"
+            else:
+                item.delete()
+                messages.success(r, "Lesson deleted.")
+            remaining = list(source.lessons.only("id","position"))
+            if remaining:
+                for index, row in enumerate(remaining):
+                    row.position = index
+                Lesson.objects.bulk_update(remaining, ["position"])
+            elif source.status=="Published":
+                source.status="Draft"
+                source.save(update_fields=["status"])
+                messages.info(r, f"{source.title} is now a draft because it has no lessons.")
+        return redirect(edit)
     if page=="Library" and action=="arrange":
         try:
             arrange_courses(post.getlist("ordered"))
@@ -496,6 +533,9 @@ def screen(r,page,nav,admin_groups):
                     form.add_error(None,exc)
             initial_html = richtext(form["content"].value() or "")
             saved_overview = richtext(course.description)
+            if lesson:
+                destinations = Training.objects.exclude(pk=course.pk).only(
+                    "id","title","status").order_by("title","pk")
             mode="lesson"
         elif course or "new" in q:
             form = CourseForm(post,r.FILES if post is not None else None,instance=course)

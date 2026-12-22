@@ -1,0 +1,47 @@
+<div class="manage21">
+{% if lesson %}
+<button type="button" onclick="document.getElementById('move21').showModal()">↗ Move lesson</button>
+<dialog id="move21" aria-labelledby="move-title21">
+<form method="post" action="{{edit}}&lesson={{lesson.pk}}">{% csrf_token %}
+<h2 id="move-title21">Move lesson</h2>
+<b>{{lesson.title}}</b>
+<p>From {{course.title}}</p>
+{% if destinations %}
+<label>Move to training
+<select name="destination" required><option value="">Choose a training</option>
+{% for dest in destinations %}<option value="{{dest.pk}}">{{dest.title}} · {{dest.status}} (#{{dest.pk}})</option>{% endfor %}
+</select></label>
+<p>Videos, files, saved progress and tracked time move with this lesson. It will appear last. Training totals will update.</p>
+<p>{% if lesson.restricted %}Only selected employees assigned to the destination can open this lesson{% else %}Everyone assigned to the destination can open this lesson{% endif %} once published. Current assignments stay with the original training.</p>
+{% if course.status == "Published" and course.lessons.count == 1 %}<p class="warn21">This is the last lesson. The original training will return to Draft.</p>{% endif %}
+<input type="hidden" name="confirm" value="{{lesson.pk}}">
+{% else %}<p>Create another training first.</p>{% endif %}
+<div class="foot21"><button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+{% if destinations %}<button name="act" value="transfer_lesson" class="cta">Move lesson</button>{% endif %}</div>
+</form></dialog>
+{% endif %}
+<button type="button" class="danger21" onclick="document.getElementById('delete21').showModal()">Delete {% if lesson %}lesson{% else %}training{% endif %}</button>
+<dialog id="delete21" aria-labelledby="delete-title21">
+<form method="post" action="{{edit}}{% if lesson %}&lesson={{lesson.pk}}{% endif %}">{% csrf_token %}
+<h2 id="delete-title21">Delete {% if lesson %}lesson{% else %}training{% endif %}?</h2>
+<b>{{lesson.title|default:course.title}}</b>
+{% if lesson %}<p>This permanently removes the lesson, videos, uploaded files, completion records and training time for everyone.</p>
+{% if course.status == "Published" and course.lessons.count == 1 %}<p>This is the last lesson. The training will return to Draft.</p>{% endif %}
+{% else %}<p>This permanently removes {{course.lessons.count}} lesson(s), all videos, uploaded files, assignments, completion records and training time for this training.</p><p>Use Archive to keep the records.</p>{% endif %}
+<label class="warn21"><input type="checkbox" required name="confirm" value="{% if lesson %}{{lesson.pk}}{% else %}{{course.pk}}{% endif %}"> I understand this cannot be undone.</label>
+<div class="foot21"><button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+<button class="danger21" name="act" value="{% if lesson %}delete_lesson{% else %}delete_training{% endif %}">Delete permanently</button></div>
+</form></dialog>
+</div>
+<style>
+.manage21,.foot21{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin:14px 0}
+.manage21 dialog{width:min(470px,90vw);box-sizing:border-box;border:none;border-radius:18px;color:#302040;padding:26px;overflow-wrap:anywhere}
+.manage21 dialog::backdrop{background:#24173377}
+.manage21 dialog p{line-height:1.5;color:#54617a;font-size:15px}
+.manage21 dialog select{display:block;width:100%;margin-top:8px}
+.manage21 button.danger21{background:#fff3f5;color:#ac1841;border:1px solid #efb4c3}
+.manage21 dialog button.danger21,.manage21 button.danger21:hover{background:#b31843;color:white}
+.manage21 .warn21{color:#a3173d;font-weight:600}
+.manage21 .warn21 input{width:19px;height:19px;vertical-align:middle;accent-color:#ac1841}
+.manage21 .foot21{margin:22px 0 0}
+</style>

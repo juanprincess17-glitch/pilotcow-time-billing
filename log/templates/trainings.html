@@ -53,9 +53,11 @@ document.querySelector('#quick').onsubmit=async function(e){
 <a href="{{edit}}&lesson={{l.id}}">Edit lesson</a><a href="{{mine}}&course={{course.id}}&lesson={{l.id}}&preview">Preview</a></form>{% empty %}Add your first lesson to publish this training.{% endfor %}
 <form method="post" class="lr">{% csrf_token %}<input type="hidden" name="act" value="status">
 {% if course.status != "Archived" %}<button name="status" value="Archived">Archive</button>{% endif %}
-{% if course.status == "Published" %}<a class="cta" href="?page=Assign&course={{course.id}}">Assign</a>{% elif info.lessons %}<input type="hidden" name="status" value="Published"><button>Publish</button><button class="cta" name="assign">Publish & assign →</button>{% endif %}</form></section>{% endif %}
+{% if course.status == "Published" %}<a class="cta" href="?page=Assign&course={{course.id}}">Assign</a>{% elif info.lessons %}<input type="hidden" name="status" value="Published"><button>Publish</button><button class="cta" name="assign">Publish & assign →</button>{% endif %}</form>
+{% include "training_actions.html" %}</section>{% endif %}
 {% elif mode == "lesson" %}
 <a href="{{edit}}">{{course}}</a>
+{% if lesson %}{% include "training_actions.html" %}{% endif %}
 <form method="post" enctype="multipart/form-data" id="lessonform">{% csrf_token %}<input type="hidden" name="act" value="lesson">{{form.errors}}{{clipset.non_form_errors}}
 <div class="pair"><section><label>Lesson title</label>{{form.title}}<label>Lesson type</label>{{form.kind}}
 <div id="provider"><label>Video URL</label>{{form.url}}<small>ClickUp opens in a new tab. Upload an MP4 for playback here.</small></div>
