@@ -1,0 +1,12 @@
+.learn .course-tile{transition:box-shadow .18s,border-color .18s,transform .18s}
+.learn .course-tile:hover,.learn .course-tile:focus-within{box-shadow:0 10px 22px #5b18842c;border-color:#9638b6;transform:translateY(-3px)}
+.learn .tile-content{position:relative}
+.tip24{cursor:help}
+.late24{color:#bb1742}
+.tip24>span{display:none;position:absolute;bottom:58%;left:5%;width:90%;background:#321849;color:white;padding:10px;border-radius:10px;text-align:center;pointer-events:none;z-index:3;font-size:14px}
+.tip24:hover>span,.tip24:focus>span{display:block}
+.learn .completed24 summary{background:#e6f7f2;color:#07654d;border-radius:12px;padding:16px;margin:20px 0}
+.learn .drop24{padding:16px;border-radius:14px;border:1px dashed #be99d9;background:#faf7ff}
+.learn .drop24 input{border:none;padding:12px 0}
+.learn input[name=work_link]{margin-bottom:10px}
+.learn .as-list .tip24{min-width:0}

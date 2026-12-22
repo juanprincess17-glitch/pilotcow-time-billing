@@ -1,0 +1,21 @@
+{% load training_time %}<article class="course-tile" {% if arranging %}draggable="true"{% endif %}>
+<div class="cover-band tone-{{row.course.id|divisibleby:2|yesno:'a,b'}}" style="--ink:{{row.course.category.color}}">
+{% if row.course.cover %}<img loading="lazy" src="/?page={{page}}&cover={{row.course.pk}}" alt="">{% else %}<span class="tile-icon">{{row.course.category.icon}}</span>{% endif %}
+<b class="tile-number">{{forloop.counter|stringformat:"02d"}}</b>
+<b class="tile-category">{{row.course.category}}</b></div>
+<div class="tile-content">
+<h3>{{row.course}}</h3>
+<small>{% if row.projects %}{{row.lesson_count}} lesson{{row.lesson_count|pluralize}} · {{row.projects}} project{{row.projects|pluralize}}{% else %}{{row.total}} lesson{{row.total|pluralize}}{% endif %} · {{row.seconds|video_time}} {% if row.completed %} · Completed {{row.completed|date:"M j, Y"}}{% elif row.assignment.due %} · <span tabindex="0" class="tip24 {% if row.days < 0 %}late24{% endif %}">{% if row.days < 0 %}Overdue{% else %}Due{% endif %} {{row.assignment.due|date:"M j"}}<span>{% if row.days < 0 %}Overdue since {{row.assignment.due}}{% elif row.days == 0 %}Due today{% else %}{{row.days}} day{{row.days|pluralize}} left{% endif %}</span></span>{% endif %}</small>
+{% if arranging %}
+<input type="hidden" name="ordered" value="{{row.course.id}}">
+<div class="tile-actions"><b>⠿ Move</b><button type="button" data-shift="-1">← Earlier</button><button type="button" data-shift="1">Later →</button></div>
+{% elif page == "Library" %}
+<div class="tile-actions"><span class="tag">{{row.course.status}}</span><small>{{row.assigned}} assigned</small>
+<a href="{{library}}&course={{row.course.id}}">Edit</a>
+{% if row.course.status == "Published" %}<a class="cta" href="?page=Assign&course={{row.course.id}}">Assign</a>{% endif %}</div>
+{% else %}
+<div tabindex="0" class="tip24"><progress max="100" value="{{row.percent}}" aria-label="{{row.course}} completion"></progress><span><b>{{row.percent}}% complete</b><br>{{row.count}} of {{row.total}} required items{% if row.videos %} · {{row.checked}} of {{row.videos}} videos{% endif %}</span></div>
+<div class="tile-actions"><small>{{row.count}}/{{row.total}} done · {{row.percent}}%</small><span {% if row.state != "Not started" %}class="tag"{% endif %}>{% if row.completed %}✓ {% endif %}{{row.state}}</span>
+<a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.state == "In progress" %}Continue{% else %}Start{% endif %} →</a></div>
+{% endif %}
+</div></article>

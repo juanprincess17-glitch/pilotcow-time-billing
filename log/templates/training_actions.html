@@ -25,9 +25,9 @@
 <form method="post" action="{{edit}}{% if lesson %}&lesson={{lesson.pk}}{% endif %}">{% csrf_token %}
 <h2 id="delete-title21">Delete {% if lesson %}lesson{% else %}training{% endif %}?</h2>
 <b>{{lesson.title|default:course.title}}</b>
-{% if lesson %}<p>This permanently removes the lesson, videos, uploaded files, completion records and training time for everyone.</p>
+{% if lesson %}<p>This permanently removes the lesson, project submissions, videos, uploaded files, completion records and training time for everyone.</p>
 {% if course.status == "Published" and course.lessons.count == 1 %}<p>This is the last lesson. The training will return to Draft.</p>{% endif %}
-{% else %}<p>This permanently removes {{course.lessons.count}} lesson(s), all videos, uploaded files, assignments, completion records and training time for this training.</p><p>Use Archive to keep the records.</p>{% endif %}
+{% else %}<p>This permanently removes {{course.lessons.count}} lesson(s), all project submissions, videos, uploaded files, assignments, completion records and training time for this training.</p><p>Use Archive to keep the records.</p>{% endif %}
 <label class="warn21"><input type="checkbox" required name="confirm" value="{% if lesson %}{{lesson.pk}}{% else %}{{course.pk}}{% endif %}"> I understand this cannot be undone.</label>
 <div class="foot21"><button type="button" onclick="this.closest('dialog').close()">Cancel</button>
 <button class="danger21" name="act" value="{% if lesson %}delete_lesson{% else %}delete_training{% endif %}">Delete permanently</button></div>

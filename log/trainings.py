@@ -24,7 +24,10 @@ from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, 
 from .finance import cipher
 from .models import LessonVideo, VideoDone
 
-ADMIN = {"Library":"Training Library","Assign":"Assign Training","Progress":"Employee Progress",
+from . import projects
+from .models import Submission
+
+ADMIN = {"Library":"Training Library","Assign":"Assign Training","Progress":"Employee Progress","Projects":"Project Submissions",
          "Categories":"Categories","Trainings":"My Trainings"}
 MB = 1024**2
 MANILA = ZoneInfo("Asia/Manila")
@@ -54,7 +57,7 @@ def arrange_courses(ids):
 
 def pending(user):
     done = LessonDone.objects.filter(user=user).values("lesson_id")
-    courses = allowed_lessons(user).exclude(pk__in=done).values("training_id")
+    courses = allowed_lessons(user).exclude(optional=True).exclude(pk__in=done).values("training_id")
     return Enrollment.objects.filter(user=user, training__status="Published",
         training_id__in=courses).select_related("training").order_by("due","id")
 
@@ -142,6 +145,13 @@ class LessonForm(forms.ModelForm):
 
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
+        if self.instance.kind=="Project":
+            self.fields["kind"].disabled=True
+            self.fields["project_due"].widget=forms.DateInput(format="%Y-%m-%d",attrs={"type":"date"})
+        else:
+            self.fields["kind"].choices=[c for c in self.fields["kind"].choices if c[0]!="Project"]
+            for field in ("project_due","gate","optional","revisions"):
+                self.fields.pop(field)
         if self.instance.pk:
             if self.instance.kind=="Series":
                 self.fields["kind"].disabled=True
@@ -154,7 +164,7 @@ class LessonForm(forms.ModelForm):
 
     class Meta:
         model = Lesson
-        fields = ("title","kind","url","content","minutes","links","practice","restricted","audience")
+        fields = ("title","kind","url","content","minutes","links","practice","restricted","audience","project_due","gate","optional","revisions")
         widgets = {"content":forms.Textarea(attrs={"rows":9}),"links":forms.Textarea(attrs={"rows":3})}
 
     def clean(self):
@@ -176,6 +186,11 @@ class LessonForm(forms.ModelForm):
                 self.add_error("url","Enter a valid HTTPS link for this provider.")
         else:
             data["url"] = ""
+        if kind=="Project":
+            if not plain(data.get("content","")).strip():
+                self.add_error("content","Add a project brief.")
+            if data.get("optional") and data.get("gate"):
+                self.add_error("gate","Optional projects cannot lock later lessons.")
         if kind=="Reading" and not data.get("content"):
             self.add_error("content","Enter reading content.")
         if not data.get("minutes"):
@@ -186,17 +201,18 @@ class LessonForm(forms.ModelForm):
 
 def store_files(request, lesson):
     files = request.FILES
-    lesson.files.exclude(role="clip").filter(pk__in=request.POST.getlist("remove")).delete()
+    shared=lesson.files.filter(submission=None)
+    shared.exclude(role="clip").filter(pk__in=request.POST.getlist("remove")).delete()
     for role in ("image","video"):
-        if files.get(role) or lesson.kind != {"image":"Reading","video":"MP4"}[role]:
-            lesson.files.filter(role=role).delete()
+        if files.get(role) or lesson.kind!="Project" and lesson.kind != {"image":"Reading","video":"MP4"}[role]:
+            shared.filter(role=role).delete()
     if lesson.kind=="MP4" and not (files.get("video") or lesson.files.filter(role="video").exists()):
         raise ValidationError("Choose an MP4 file.")
     uploads = [(k,f) for k in ("video","image","resource") for f in files.getlist(k)]
     save_uploads(lesson,uploads)
 
 
-def save_uploads(lesson, uploads):
+def save_uploads(lesson, uploads, submission=None):
     size = sum(f.size for k,f in uploads)
     used = LessonFile.objects.aggregate(s=Sum("size"))["s"] or 0
     disk = Path(settings.DATABASES["default"]["NAME"]).parent
@@ -210,16 +226,16 @@ def save_uploads(lesson, uploads):
         if role=="image":
             try:
                 image = Image.open(file)
-                if image.format not in ("JPEG","PNG","WEBP") or lesson.kind!="Reading":
+                if image.format not in ("JPEG","PNG","WEBP") or lesson.kind not in ("Reading","Project"):
                     raise ValueError
                 image.verify()
             except (ValueError,OSError,Image.DecompressionBombError,SyntaxError):
                 raise ValidationError("Use a JPEG, PNG or WebP image.")
         file.seek(0)
-        asset = lesson.files.create(name=file.name,role=role,size=file.size)
+        asset = lesson.files.create(submission=submission,name=file.name,role=role,size=file.size)
         while block:=file.read(MB):
             LessonChunk.objects.create(asset=asset,encrypted=cipher().encrypt(block))
-        if role=="clip":
+        if role=="clip" and not submission:
             return asset
 
 
@@ -352,7 +368,7 @@ def serve(request,asset):
     response["Content-Length"] = end-start+1
     response["Accept-Ranges"] = "bytes"
     response["Cache-Control"] = "private, no-store"
-    response["Content-Disposition"] = content_disposition_header(asset.role=="resource",asset.name)
+    response["Content-Disposition"] = content_disposition_header(asset.role=="resource" or "download" in request.GET,asset.name)
     if match:
         response["Content-Range"] = f"bytes {start}-{end}/{size}"
     return response
@@ -360,22 +376,36 @@ def serve(request,asset):
 
 def summary(course, user, done):
     lessons = list(course.accessible_lessons) if hasattr(course,"accessible_lessons") else list(allowed_lessons(user).filter(training=course))
-    partial=False
+    partial=locked=False
+    videos=checked=0
+    waiting=set(Submission.objects.filter(user=user,lesson__training=course).values_list("lesson_id",flat=True)) if any(l.kind=="Project" for l in lessons) else set()
     for item in lessons:
+        item.locked=locked
+        if item.pk in waiting and not item.optional:
+            partial=True
+        if item.kind in ("YouTube","MP4","ClickUp"):
+            videos+=1
+            checked+=int((user.pk,item.pk) in done)
         if item.kind=="Series":
             item.video_count=item.videos.count()
             item.checked=VideoDone.objects.filter(user=user,video__lesson=item).count()
             partial=partial or bool(item.checked)
+            videos+=item.video_count
+            checked+=item.checked
         item.finished = done.get((user.pk,item.pk))
+        if item.gate and not item.finished and not user.is_staff:
+            locked=True
         item.credit = 1 if item.finished else (
             item.checked / item.video_count if item.kind == "Series" and item.video_count else 0)
         item.percent = 100 if item.finished else min(99, round(100 * item.credit))
-    finished = [i.finished for i in lessons if i.finished]
-    complete = len(finished)==len(lessons) and bool(lessons)
-    return dict(course=course, lessons=lessons, count=len(finished), total=len(lessons),
-                percent=100 if complete else min(99, round(100 * sum(i.credit for i in lessons) / max(len(lessons),1))),
+    required=[i for i in lessons if not i.optional]
+    finished = [i.finished for i in required if i.finished]
+    complete = len(finished)==len(required) and bool(required)
+    project_count=sum(i.kind=="Project" for i in lessons)
+    return dict(course=course, projects=project_count, lesson_count=len(lessons)-project_count, lessons=lessons, count=len(finished), total=len(required), videos=videos, checked=checked,
+                percent=100 if complete else min(99, round(100 * sum(i.credit for i in required) / max(len(required),1))),
                 seconds=sum(i.duration_seconds for i in lessons) if all(i.duration_seconds for i in lessons) else None,
-                next=next((i for i in lessons if not i.finished),None),
+                next=next((i for i in required if not i.finished and not i.locked and (i.pk not in waiting or i.gate)),None) or next((i for i in required if not i.finished and not i.locked),None),
                 state="Completed" if complete else "In progress" if finished or partial else "Not started",
                 completed=max(finished).astimezone(MANILA) if complete else None)
 
@@ -407,12 +437,36 @@ def screen(r,page,nav,admin_groups):
             raise Http404
         return HttpResponse(bytes(item.cover),content_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
     if q.get("file"):
-        return serve(r,get(LessonFile,pk=q["file"],lesson__in=accessible,lesson__training__in=courses if staff else visible))
+        asset=get(LessonFile.objects.select_related("submission","lesson"),pk=q["file"],lesson__in=accessible,lesson__training__in=courses if staff else visible)
+        if projects.blocked(user,asset.lesson):
+            raise PermissionDenied
+        if asset.submission_id and asset.submission.user_id!=user.pk and (not staff or asset.submission.state=="Draft"):
+            raise Http404
+        return serve(r,asset)
     course = get(courses if staff else visible,pk=q["course"]) if q.get("course") else None
     lesson = get(accessible,training=course,pk=q["lesson"]) if course and q.get("lesson") else None
     cat = get(categories,pk=q["cat"]) if q.get("cat") and staff else None
     category_form = CategoryForm(instance=cat)
     action = post.get("act") if post is not None else None
+    if lesson and projects.blocked(user,lesson):
+        raise PermissionDenied
+    if page=="Projects":
+        if action in ("approve_project","revise_project"):
+            try:
+                return projects.review(r)
+            except ValidationError as exc:
+                messages.error(r,exc.messages[0])
+        review=projects.queue(r)
+    if action in ("draft_project","send_project"):
+        if page!="Trainings" or not lesson or lesson.kind!="Project" or course.status!="Published" or "preview" in q:
+            raise PermissionDenied
+        try:
+            return projects.submit(r,lesson,action=="send_project")
+        except ValidationError as exc:
+            messages.error(r,exc.messages[0])
+            action=None
+    if action=="done" and lesson and lesson.kind=="Project":
+        raise PermissionDenied
     if action=="video":
         if page!="Trainings" or not lesson or lesson.kind!="Series" or course.status!="Published" or "preview" in q:
             raise PermissionDenied
@@ -467,7 +521,7 @@ def screen(r,page,nav,admin_groups):
             messages.error(r,exc.messages[0])
         return redirect(library)
     if action=="done":
-        if not lesson or lesson.kind=="Series" or course.status!="Published":
+        if page!="Trainings" or "preview" in q or not lesson or lesson.kind in ("Series","Project") or course.status!="Published":
             raise PermissionDenied
         LessonDone.objects.get_or_create(user=user,lesson=lesson)
         messages.success(r,"Lesson completed!")
@@ -500,6 +554,16 @@ def screen(r,page,nav,admin_groups):
             course.status = status
             course.save(update_fields=["status"])
             return redirect(f"/?page=Assign&course={course.pk}" if "assign" in post else library)
+        if action=="reorder_outline" and course:
+            with transaction.atomic():
+                outline=list(course.lessons.select_for_update())
+                order=post.getlist("item")
+                if sorted(order)!=sorted(str(l.pk) for l in outline):
+                    raise PermissionDenied
+                for l in outline:
+                    l.position=order.index(str(l.pk))
+                Lesson.objects.bulk_update(outline,["position"])
+            return redirect(edit)
         if action=="move" and lesson:
             items = list(course.lessons.all())
             a = items.index(lesson)
@@ -511,7 +575,9 @@ def screen(r,page,nav,admin_groups):
                 Lesson.objects.bulk_update(items,["position"])
             return redirect(edit)
         if course and (lesson or "add" in q):
-            form = LessonForm(post,instance=lesson)
+            project_mode = lesson.kind=="Project" if lesson else "project" in q
+            form = LessonForm(post,instance=lesson or (Lesson(kind="Project") if project_mode else None))
+            shared_files=lesson.files.filter(submission=None) if lesson else []
             is_series = form["kind"].value()=="Series"
             clipset = VideoForms(post if is_series else None, r.FILES if is_series and post is not None else None,
                 instance=form.instance, prefix="clips")
@@ -593,7 +659,7 @@ def screen(r,page,nav,admin_groups):
             rows = []
             for entry in entries:
                 info = summary(entry.training, person, done)
-                if not info["total"]:
+                if not info["lessons"]:
                     continue
                 rows.append((entry,info))
                 total += 1
@@ -617,7 +683,9 @@ def screen(r,page,nav,admin_groups):
                     content = richtext(lesson.content)
                     links = list(resources(lesson.links))
                     video_id = youtube(lesson.url) if lesson.kind=="YouTube" else ""
-                    assets = lesson.files.all()
+                    assets = lesson.files.filter(submission=None)
+                    if lesson.kind=="Project":
+                        work=projects.workspace(user,lesson)
                     if lesson.kind=="Series":
                         clips = list(lesson.videos.all())
                         watched = set(VideoDone.objects.filter(user=user,video__lesson=lesson).values_list("video_id",flat=True))
@@ -671,10 +739,19 @@ def screen(r,page,nav,admin_groups):
                 not_started = total_courses - finished_courses - in_progress
                 lesson_total = sum(row["total"] for row in progress_rows)
                 lesson_done = sum(row["count"] for row in progress_rows)
-                credit = sum(l.credit for row in progress_rows for l in row["lessons"])
+                credit = sum(l.credit for row in progress_rows for l in row["lessons"] if not l.optional)
                 overall = 100 if lesson_total and lesson_done == lesson_total else min(
                     99,round(100 * credit / max(lesson_total,1)))
-                cards.sort(key=lambda row: bool(row["completed"]))
+                buckets=[[],[],[],[]]
+                for row in cards:
+                    due=row["assignment"].due if row["assignment"] else None
+                    if due:
+                        row["days"]=(due-today).days
+                    bucket=3 if row["completed"] else 0 if row["state"]=="In progress" else 1 if due else 2
+                    buckets[bucket].append(row)
+                if sort=="recommended":
+                    buckets[1].sort(key=lambda row:row["days"])
+                groups24=list(zip(["Continue Learning","Upcoming & Due Soon","Learning Library","Completed"],buckets))
                 visible_completed = sum(bool(row["completed"]) for row in cards)
                 visible_active = len(cards) - visible_completed
             statuses = ["Draft","Published","Archived"] if page=="Library" else ["Not started","In progress","Completed"]

@@ -29,6 +29,9 @@ def pulse(user, data, now):
     except ValueError:
         return HttpResponseBadRequest()
     lesson = get_object_or_404(allowed_lessons(user), pk=pk, training__status="Published")
+    from .projects import blocked
+    if blocked(user,lesson):
+        raise PermissionDenied
     # Serialize all tabs for this user and credit only one short interval.
     User.objects.select_for_update().get(pk=user.pk)
     old = LearningPresence.objects.select_for_update().filter(user=user).first()
@@ -94,13 +97,15 @@ def activity(request):
                 return HttpResponseBadRequest()
             lessons = lessons.filter(training__category_id=q["category"])
         lookup = {l.pk:l for l in lessons.select_related("training").only(
-            "id", "title", "training__title", "training__status")}
+            "id", "title", "optional", "training__title", "training__status")}
         done = {pk:stamp.astimezone(MANILA).date() for pk,stamp in
                 LessonDone.objects.filter(user=user, lesson_id__in=lookup).values_list("lesson_id","finished")}
         courses = {}
         details = []
         durations, counts = [0]*len(days), [0]*len(days)
         for lesson in lookup.values():
+            if lesson.optional:
+                continue
             courses.setdefault(lesson.training_id, []).append(lesson.pk)
             if lesson.pk in done and start <= done[lesson.pk] <= end:
                 details.append((done[lesson.pk], "Lesson", lesson.title))

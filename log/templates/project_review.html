@@ -1,0 +1,21 @@
+{% if review.current %}
+{% with version=review.current %}
+<a href="/?page=Projects">← All submissions</a>
+<div class="pair"><section><h2>{{version.lesson.title}}</h2>
+<p>{{version.user.get_full_name|default:version.user.username}} · {{version.lesson.training}} · Version {{version.version}}</p>
+<span class="tag">{{version.state}}</span>
+{% include "project_files.html" %}
+{% for previous in review.earlier %}<details><summary>Version {{previous.version}} · {{previous.state}}</summary>{% include "project_files.html" with version=previous %}</details>{% endfor %}
+</section>
+<section><h2>Review &amp; feedback</h2><details><summary>Project brief</summary><div class="ql-editor formatted">{{review.brief}}</div>
+{% for label,url in review.references %}<a href="{{url}}" target="_blank" rel="noopener">{{label}} ↗</a>{% endfor %}</details>
+{% if version.state == "For review" %}<form method="post">{% csrf_token %}
+<label>Feedback<textarea name="feedback" rows="7">{{post.feedback}}</textarea></label>
+<div class="lr">{% if version.lesson.revisions %}<button name="act" value="revise_project" onclick="this.form.feedback.required=true">Request revision</button>{% endif %}
+<button class="cta" name="act" value="approve_project" onclick="this.form.feedback.required=false">Approve project</button></div></form>{% endif %}
+</section></div>{% endwith %}
+{% else %}
+<section><form class="lr"><input type="hidden" name="page" value="Projects"><input class="wide" name="search" placeholder="Employee, project or training" value="{{review.term}}">
+<select class="wide" name="state"><option value="">All submissions</option>{% for state in review.states %}<option {% if state == review.state %}selected{% endif %}>{{state}}</option>{% endfor %}</select><button>Search</button></form>
+{% for v in review.items %}<div class="lr stripe"><b class="wide">{{v.user.get_full_name|default:v.user.username}}</b><div class="wide">{{v.lesson.title}}<small>{{v.lesson.training}} · v{{v.version}} · {{v.submitted|date:"M j, Y"}}</small></div><span class="tag">{{v.state}}</span><a class="cta" href="/?page=Projects&work={{v.pk}}">Review →</a></div>{% empty %}No submissions yet.{% endfor %}</section>
+{% endif %}

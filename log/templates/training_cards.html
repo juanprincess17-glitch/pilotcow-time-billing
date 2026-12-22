@@ -53,34 +53,16 @@
 </div>
 </form>
 {% endif %}
-<div class="training-grid" id="training-grid">
-{% for row in cards %}
-{% if page == "Trainings" %}{% ifchanged row.completed|yesno:"yes,no,no" %}
-{% if row.completed %}<h2 class="group22 finished">✓ Completed trainings · {{visible_completed}}</h2>
-{% else %}<h2 class="group22">To finish · {{visible_active}}</h2>{% endif %}
-{% endifchanged %}{% endif %}
-<article class="course-tile" {% if arranging %}draggable="true"{% endif %}>
-<div class="cover-band tone-{{row.course.id|divisibleby:2|yesno:'a,b'}}" style="--ink:{{row.course.category.color}}">
-{% if row.course.cover %}<img loading="lazy" src="/?page={{page}}&cover={{row.course.pk}}" alt="">{% else %}<span class="tile-icon">{{row.course.category.icon}}</span>{% endif %}
-<b class="tile-number">{{forloop.counter|stringformat:"02d"}}</b>
-<b class="tile-category">{{row.course.category}}</b></div>
-<div class="tile-content">
-<h3>{{row.course}}</h3>
-<small>{{row.total}} lesson{{row.total|pluralize}} · {{row.seconds|video_time}} {% if row.completed %} · Completed {{row.completed|date:"M j, Y"}}{% elif row.assignment.due %} · Due {{row.assignment.due}}{% endif %}</small>
-{% if arranging %}
-<input type="hidden" name="ordered" value="{{row.course.id}}">
-<div class="tile-actions"><b>⠿ Move</b><button type="button" data-shift="-1">← Earlier</button><button type="button" data-shift="1">Later →</button></div>
-{% elif page == "Library" %}
-<div class="tile-actions"><span class="tag">{{row.course.status}}</span><small>{{row.assigned}} assigned</small>
-<a href="{{library}}&course={{row.course.id}}">Edit</a>
-{% if row.course.status == "Published" %}<a class="cta" href="?page=Assign&course={{row.course.id}}">Assign</a>{% endif %}</div>
+{% if page == "Trainings" %}
+{% for heading,items in groups24 %}{% if items %}
+{% if forloop.last %}<details class="completed24" {% if q.status == "Completed" or q.search %}open{% endif %}><summary>Completed trainings · {{items|length}} <span style="float:right">Review</span></summary>
+{% else %}<h2 class="group22">{{heading}} <span class="tag">{{items|length}}</span></h2>{% endif %}
+<div class="training-grid">{% for row in items %}{% include "course_tile.html" %}{% endfor %}</div>
+{% if forloop.last %}</details>{% endif %}
+{% endif %}{% endfor %}
+{% if not cards %}<p>No trainings to show.</p>{% endif %}
 {% else %}
-<progress max="100" value="{{row.percent}}" aria-label="{{row.course}} completion"></progress>
-<div class="tile-actions"><small>{{row.count}}/{{row.total}} done · {{row.percent}}%</small><span {% if row.state != "Not started" %}class="tag"{% endif %}>{% if row.completed %}✓ {% endif %}{{row.state}}</span>
-<a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.state == "In progress" %}Continue{% else %}Start{% endif %} →</a></div>
+<div class="training-grid" id="training-grid">{% for row in cards %}{% include "course_tile.html" %}{% empty %}<p>No trainings to show.</p>{% endfor %}</div>
 {% endif %}
-</div></article>
-{% empty %}<p>{% if page == "Trainings" and q.status == "Completed" %}No completed trainings match this view. Finished trainings appear here automatically.{% else %}No trainings to show.{% endif %}</p>{% endfor %}
-</div>
 {% if arranging %}</form>{% endif %}
-<script src="/static/training/library19.js"></script>
+<script src="/static/training/library19.js?v=24"></script>

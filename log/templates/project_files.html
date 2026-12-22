@@ -1,0 +1,7 @@
+{% for asset in version.uploads.all %}
+{% if asset.role == "clip" %}<video controls playsinline preload="metadata" src="/?page=Trainings&file={{asset.pk}}"></video>{% elif asset.role == "image" %}<img style="max-width:100%" src="/?page=Trainings&file={{asset.pk}}" alt="{{asset.name}}">{% endif %}
+<p><a href="/?page=Trainings&file={{asset.pk}}&download=1">↓ {{asset.name}}</a></p>
+{% endfor %}
+{% for label,url in version.urls %}<p><a href="{{url}}" rel="noopener noreferrer" target="_blank">{{label}} ↗</a></p>{% endfor %}
+<p class="pre">{{version.notes}}</p>
+{% if version.feedback %}<div class="soft"><b>Feedback</b><p class="pre">{{version.feedback}}</p></div>{% endif %}

@@ -545,13 +545,17 @@ class Training(m.Model):
 
 
 class Lesson(m.Model):
+    project_due = m.DateField(null=True, blank=True)
+    optional = m.BooleanField(default=False)
+    gate = m.BooleanField(default=False)
+    revisions = m.BooleanField(default=True)
     restricted = m.BooleanField(default=False)
     audience = m.ManyToManyField(User,blank=True,related_name="selected_lessons")
 
     training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="lessons")
     position = m.PositiveIntegerField(default=0)
     title = m.CharField(max_length=180)
-    kind = m.CharField(max_length=12, choices=[(i,i) for i in ("Reading","MP4","YouTube","ClickUp")] + [("Series","Video series")])
+    kind = m.CharField(max_length=12, choices=[(i,i) for i in ("Reading","MP4","YouTube","ClickUp")] + [("Series","Video series"),("Project","Project")])
     practice = m.TextField(blank=True)
     series_seconds = m.PositiveIntegerField(null=True, blank=True)
 
@@ -568,7 +572,25 @@ class Lesson(m.Model):
         ordering = ["position", "id"]
 
 
+class Submission(m.Model):
+    lesson = m.ForeignKey(Lesson,on_delete=m.CASCADE,related_name="submissions")
+    user = m.ForeignKey(User,on_delete=m.CASCADE)
+    version = m.PositiveIntegerField()
+    state = m.CharField(max_length=18,default="Draft")
+    notes = m.TextField(blank=True)
+    links = m.TextField(blank=True)
+    feedback = m.TextField(blank=True)
+    submitted = m.DateTimeField(null=True)
+    reviewed = m.DateTimeField(null=True)
+    reviewer = m.ForeignKey(User,null=True,on_delete=m.SET_NULL,related_name="project_reviews")
+
+    class Meta:
+        unique_together = ("lesson","user","version")
+        ordering = ["-version"]
+
+
 class LessonFile(m.Model):
+    submission = m.ForeignKey(Submission,null=True,on_delete=m.CASCADE,related_name="uploads")
     lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE, related_name="files")
     role = m.CharField(max_length=12)
     name = m.CharField(max_length=255)

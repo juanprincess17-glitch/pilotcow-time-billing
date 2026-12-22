@@ -4,7 +4,7 @@
   if(!form){
     const controls=document.querySelectorAll('[data-view]');
     function show(view){
-      grid.classList.toggle('as-list',view==='list');
+      document.querySelectorAll('.training-grid').forEach(g=>g.classList.toggle('as-list',view==='list'));
       controls.forEach(el=>el.setAttribute('aria-pressed',el.dataset.view===view));
       try{localStorage.setItem('pilot-training-layout',view)}catch{}
     }

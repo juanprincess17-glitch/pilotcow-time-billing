@@ -1,0 +1,18 @@
+<section><h2>Your project</h2>
+{% if work.latest %}<p class="tag">{{work.latest.state}}</p>{% endif %}
+{% if work.editable %}
+<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}" enctype="multipart/form-data">{% csrf_token %}
+<input type="hidden" name="version" value="{{work.version}}">
+<label class="drop24">Upload files<input type="file" name="work_file" multiple accept=".mp4,.pdf,.zip,.png,.jpg,.jpeg,.webp"></label>
+<small>MP4 up to 80 MB. Images, PDFs and ZIPs up to 10 MB each. Use links for larger files.</small>
+{% for file in work.draft.uploads.all %}<label><input type="checkbox" name="discard" value="{{file.pk}}"> Remove {{file.name}}</label>{% endfor %}
+<label>Share links</label>
+{% for url in work.draft.links.splitlines %}<input type="url" name="work_link" value="{{url}}">{% endfor %}
+<input type="url" name="work_link" placeholder="https://…">
+<button type="button" onclick="let el=this.previousElementSibling.cloneNode();el.value='';this.before(el);el.focus()">＋ Add another link</button>
+<label>Notes for your reviewer<textarea name="notes" rows="4" maxlength="10000">{{work.draft.notes}}</textarea></label>
+<div class="lr"><button name="act" value="draft_project">Save draft</button><button class="cta" name="act" value="send_project">Submit project →</button></div>
+</form>{% endif %}
+{% for version in work.history %}<details {% if forloop.first %}open{% endif %}><summary>Version {{version.version}} · {{version.state}}</summary>{% include "project_files.html" %}</details>{% endfor %}
+{% if staff and work.latest.state == "For review" %}<a href="/?page=Projects&work={{work.latest.pk}}">Review submission →</a>{% endif %}
+</section>

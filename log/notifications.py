@@ -9,7 +9,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
 from .models import EmployeeReminder, NotificationRead, Priority, PriorityDone, Sheet, TeamReminder
-from .trainings import pending
+from .trainings import pending, allowed_lessons
+from .models import Submission
 from .views import priority_lines
 
 
@@ -19,6 +20,10 @@ def alert(key, label, text, url, order, urgent=False):
 
 
 def admin_items(today):
+    for work in Submission.objects.filter(state="For review").select_related("lesson","user"):
+        yield alert(f"submission:{work.pk}", "Project submitted",
+                    f"{work.user.get_full_name() or work.user.username} · {work.lesson.title}",
+                    f"/?page=Projects&work={work.pk}",work.pk)
     sheets = Sheet.objects.filter(owner__is_staff=False, paid_at=None).filter(
         Q(status="Submitted") | Q(status="Approved", expected_salary__lte=today)
     ).select_related("owner").annotate(submission=Max("event__id",filter=Q(event__detail__startswith="submit")))
@@ -37,6 +42,27 @@ def admin_items(today):
 
 
 def employee_items(user,today):
+    projects=allowed_lessons(user).filter(kind="Project",training__status="Published")
+    latest={}
+    for work in Submission.objects.filter(user=user,lesson__in=projects):
+        latest.setdefault(work.lesson_id,work)
+    for project in projects:
+        from .projects import blocked
+        if blocked(user,project):
+            continue
+        url=f"/?page=Trainings&course={project.training_id}&lesson={project.pk}"
+        work=latest.get(project.pk)
+        if work and work.state=="For review":
+            continue
+        if work and work.reviewed:
+            yield alert(f"review:{work.pk}", "Project approved" if work.state=="Approved" else "Revision requested",
+                        project.title,url,work.reviewed.timestamp())
+            if work.state=="Approved":
+                continue
+        overdue=project.project_due and project.project_due<today
+        if overdue or not work:
+            yield alert(f"brief:{project.pk}:{project.project_due}:{bool(overdue)}",
+                        "Project overdue" if overdue else "New project",project.title,url,project.pk,bool(overdue))
     dashboard = "/?page=Dashboard#"
     tasks = Priority.objects.filter(day__lte=today, notified_at__isnull=False).filter(
         Q(recipient=None)|Q(recipient=user)).filter(Q(client=None)|Q(client__members=user)).distinct()
