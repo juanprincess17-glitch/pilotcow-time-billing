@@ -1,0 +1,20 @@
+<link rel="stylesheet" href="/static/training/overview20.css">
+<section id="learn20">
+<details open>
+<summary>Training overview <span id="live20"></span></summary>
+<form>
+<div class="ranges"><button type="button" data-period="today" aria-pressed="true">Today</button><button type="button" data-period="week">Last 7 days</button><button type="button" data-period="month">This month</button><button type="button" data-period="custom">Custom</button></div>
+<select name="employee" aria-label="Employee"><option value="">All employees</option></select>
+<select name="category" aria-label="Category"><option value="">All categories</option></select>
+<div hidden id="dates20"><input name="start" type="date" aria-label="From"> – <input name="end" type="date" aria-label="To"><button>Apply</button></div>
+</form>
+<small role="status">Loading training activity…</small>
+<div id="report20" hidden>
+<div class="totals20"></div>
+<div style="overflow:auto"><table><thead><tr><th>Employee</th><th>Current lesson</th><th>Live status</th><th>Trainings done</th><th>Lessons done</th><th>Training time</th></tr></thead><tbody></tbody></table></div>
+<div class="graphs20"></div>
+<small>Manila time · Live status updates every 15 seconds. Select an employee’s name for completed items. Training time is separate from payroll.</small>
+</div>
+</details>
+</section>
+<script defer src="/static/training/overview20.js"></script>

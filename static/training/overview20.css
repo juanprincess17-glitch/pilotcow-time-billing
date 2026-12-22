@@ -1,0 +1,27 @@
+#learn20{--plum:#632884;--edge:#ece5f4;min-width:0}
+#learn20 summary{cursor:pointer;font-weight:750;color:#301947;font-size:20px}
+#live20,#learn20 .state20{display:inline-block;font-size:12px;border-radius:18px;padding:5px 10px;color:#00765e;background:#dff8ef;font-weight:600;vertical-align:middle}
+#learn20 .Paused{background:#fff1d9;color:#945500}
+#learn20 .Inactive,#learn20 .Idle,#learn20 .Viewing{background:#eef0f5;color:#546073}
+#learn20 form,#dates20:not([hidden]),#learn20 .ranges{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#learn20 form{margin:17px 0}
+#learn20 .ranges{margin-right:auto;background:#f5f3fa;border-radius:11px;padding:3px;gap:2px}
+#learn20 button,#learn20 select,#learn20 input{font-weight:600;font-size:13px;min-height:34px;height:auto;width:auto;max-width:100%;padding:8px 12px;box-shadow:none;color:var(--plum);background:white;border:1px solid var(--edge);border-radius:9px}
+#learn20 .ranges button,#learn20 .who20{border:none;background:none}
+#learn20 button[aria-pressed=true],#dates20 button{background:var(--plum);color:white}
+#learn20 .totals20,#learn20 .graphs20{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:15px 0}
+#learn20 .totals20 div,#learn20 figure{border:1px solid var(--edge);border-radius:14px;padding:15px;margin:0;font-size:14px}
+#learn20 .totals20 div{background:linear-gradient(115deg,#f7f2ff,#fff)}
+#learn20 .totals20 div:nth-child(even){background:linear-gradient(115deg,#fff4fa,#fff)}
+#learn20 .totals20 b{display:block;font-size:24px;margin-top:6px;color:#391950}
+#learn20 .graphs20{grid-template-columns:repeat(2,minmax(0,1fr))}
+#learn20 table{width:100%;min-width:740px;font-size:14px}
+#learn20 td,#learn20 th{padding:12px 8px;text-align:left;font-variant-numeric:tabular-nums}
+#learn20 :is(td,th):nth-child(n+4){text-align:right}
+#learn20 .who20{padding:0;font-weight:700;text-align:left}
+#learn20 .who20:hover{text-decoration:underline}
+#learn20 canvas{width:100%;height:170px;display:block;touch-action:pan-y}
+#learn20 figcaption{font-weight:700;font-size:16px}
+#learn20 figure span{margin-right:12px;font-size:12px}
+#learn20 output{font-size:12px;display:block;color:var(--plum);min-height:20px}
+@media(max-width:950px){#learn20 .graphs20{grid-template-columns:1fr}#learn20 .totals20{grid-template-columns:1fr 1fr}#learn20 .totals20 b{font-size:18px}}

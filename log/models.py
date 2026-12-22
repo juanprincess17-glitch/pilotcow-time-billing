@@ -616,3 +616,21 @@ class VideoDone(m.Model):
 
     class Meta:
         unique_together = ("video","user")
+
+
+class LearningPresence(m.Model):
+    user = m.OneToOneField(User, on_delete=m.CASCADE)
+    lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE)
+    tab = m.CharField(max_length=48)
+    state = m.CharField(max_length=12)
+    seen = m.DateTimeField()
+
+
+class LearningDay(m.Model):
+    user = m.ForeignKey(User, on_delete=m.CASCADE)
+    lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE)
+    day = m.DateField()
+    seconds = m.PositiveIntegerField(default=0)
+
+    class Meta:
+        unique_together = ("user", "lesson", "day")

@@ -148,8 +148,9 @@ url.onchange=()=>{
 {% if enrollment.instructions %}<div class="ql-editor formatted soft">{{instructions_html}}</div>{% endif %}
 <div class="pair"><section>
 {% if lesson %}<div class="lr"><h2 class="wide">{{lesson.title}}</h2>{% if staff %}<a href="{{edit}}&lesson={{lesson.pk}}">Edit lesson ↗</a>{% endif %}</div><p>{{lesson.get_kind_display}} · {{lesson.duration_seconds|video_time}}</p>
+{% if not staff and not preview %}<small id="learning-note" data-id="{{lesson.pk}}" data-kind="{{lesson.kind}}" data-token="{{csrf_token}}">Admins can see your current lesson, playback status and active training time. This does not log payroll hours.</small><script defer src="/static/training/observe20.js"></script>{% endif %}
 {% for file in assets %}{% if file.role == "image" %}<img alt="{{lesson.title}}" src="{{mine}}&file={{file.id}}">{% elif file.role == "video" %}<video controls playsinline preload="metadata" src="{{mine}}&file={{file.id}}"></video>{% endif %}{% endfor %}
-{% if video_id %}<iframe allowfullscreen title="{{lesson.title}}" src="https://www.youtube-nocookie.com/embed/{{video_id}}"></iframe>{% endif %}
+{% if video_id %}<iframe allowfullscreen title="{{lesson.title}}" src="https://www.youtube-nocookie.com/embed/{{video_id}}?enablejsapi=1"></iframe>{% endif %}
 {% if lesson.url %}<p><a href="{{lesson.url}}" target="_blank" rel="noopener">Open in {{lesson.kind}} ↗</a></p>{% endif %}
 <div class="ql-editor formatted">{{content}}</div>
 {% if lesson.kind == "Series" %}{% include "series_reader.html" %}{% endif %}
