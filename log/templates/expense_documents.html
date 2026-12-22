@@ -42,7 +42,11 @@
 </section>
 <section>
 <div class="flex"><h2>{% if library.scope == 'year' %}{{first.year}}{% elif library.scope == 'all' %}All time{% else %}{{first|date:"F Y"}}{% endif %} · Receipts & invoices</h2>
-{% if library.scope == 'month' and month_has_files %}<a class="outline selected" href="{{base}}&documents=1&zip=1">↓ Download all {{first|date:"M Y"}} files (.zip)</a>{% endif %}</div>
+<div class="flex">
+{% if library.scope == 'month' and month_has_files %}<a class="outline selected" href="{{base}}&documents=1&zip=1">↓ Download {{first|date:"M Y"}} ZIP</a>{% endif %}
+{% if any_files %}<a class="outline" href="{{base}}&documents=1&zip=all">↓ Download all months ZIP</a>{% endif %}
+</div></div>
+<small>ZIPs include all expense receipts and invoices for the payment period, regardless of search filters. All months are grouped into monthly folders.</small>
 <div class="stats">{{library.rows|length}} expenses　<span class="pill Paid">{{library.files}} files</span>　<span class="pill Pending">{{library.missing}} missing</span>　<a href="{{base}}&documents=1">Reset filters</a></div>
 <div class="line head"><div>Payment date</div><div>Supplier / description</div><div class="amount">Amount</div><div>Documents</div></div>
 {% for e in library.rows %}
@@ -51,10 +55,10 @@
 <div><b>{{e.title}}</b>{% if e.subscription and e.subscription.vendor != e.title %}<small>{{e.subscription.vendor}}</small>{% endif %}<small>{{e.category}}</small></div>
 <div class="amount"><b>{% if e.php != None %}₱{{e.php|floatformat:"2g"}}{% else %}Pending{% endif %}</b>{% if e.currency != "PHP" %}<small>{{e.currency}} {{e.amount|floatformat:"-4g"}}</small>{% endif %}</div>
 <div>
-{% for doc in e.docs %}<div class="document"><small>{{doc.name}}</small><a href="{{base}}&documents=1&preview={{doc.pk}}" target="_blank" rel="noopener">Preview ↗</a><a href="{{base}}&file={{doc.pk}}">Download</a></div>
+{% for doc in e.docs %}<div class="document"><small>{{doc.name}}</small><a href="{{base}}&documents=1&preview={{doc.pk}}" data-expense-view>View invoice</a><a href="{{base}}&file={{doc.pk}}">Download</a></div>
 {% empty %}<span class="pill Pending">Missing receipt</span> <a href="?page=Ledger&add=Expense&month={{e.day|date:'Y-m'}}&record={{e.pk}}#cashForm">Attach file</a>{% endfor %}
 </div></div>
 {% empty %}<p>No expenses match these filters.</p>{% endfor %}
-<small>Preview PDF, PNG, JPEG and GIF files. Monthly ZIPs include every expense attachment for the month, regardless of filters.</small>
+<small>Preview PDF, PNG, JPEG and GIF files.</small>
 </section></div>
-{% endblock %}
+{% include "expense_viewer.html" %}{% endblock %}

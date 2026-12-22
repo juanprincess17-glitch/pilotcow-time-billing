@@ -1,3 +1,4 @@
+from django.utils import timezone as notice_time
 from django.db import models as m
 from django.contrib.auth.models import User
 from decimal import Decimal, ROUND_HALF_UP
@@ -304,6 +305,7 @@ class RunningTimer(m.Model):
 
 
 class Priority(m.Model):
+    notified_at = m.DateTimeField(null=True, default=notice_time.now)
     due_date = m.DateField(null=True, blank=True)
     due_time = m.TimeField(null=True, blank=True)
 
@@ -341,12 +343,14 @@ class PriorityDone(m.Model):
 
 
 class EmployeeReminder(m.Model):
+    notified_at = m.DateTimeField(null=True, default=notice_time.now)
     author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL, related_name="written_reminders")
     employee = m.OneToOneField(User, on_delete=m.CASCADE)
     body = m.TextField(max_length=2000)
 
 
 class TeamReminder(m.Model):
+    notified_at = m.DateTimeField(null=True, default=notice_time.now)
     author = m.ForeignKey(User, null=True, on_delete=m.SET_NULL)
     body = m.TextField(max_length=2000)
 
@@ -572,6 +576,7 @@ class LessonFile(m.Model):
 
 
 class Enrollment(m.Model):
+    notified_at = m.DateTimeField(null=True, default=notice_time.now)
     training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="enrollments")
     user = m.ForeignKey(User, on_delete=m.CASCADE)
     instructions = m.TextField(blank=True)
@@ -634,3 +639,11 @@ class LearningDay(m.Model):
 
     class Meta:
         unique_together = ("user", "lesson", "day")
+
+
+class NotificationRead(m.Model):
+    user = m.ForeignKey(User, on_delete=m.CASCADE)
+    token = m.CharField(max_length=64)
+
+    class Meta:
+        unique_together = ("user", "token")

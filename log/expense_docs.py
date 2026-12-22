@@ -33,7 +33,7 @@ def library(query, first):
                 missing=sum(not e.docs for e in rows),files=sum(len(e.docs) for e in rows))
 
 
-def preview(pk):
+def preview(pk, query=None):
     doc = get_object_or_404(FinanceFile,pk=pk,entry__kind="Expense",entry__void=False)
     data = cipher().decrypt(bytes(doc.encrypted))
     signatures = [(b"%PDF-","application/pdf"),(b"\x89PNG\r\n\x1a\n","image/png"),
@@ -43,14 +43,23 @@ def preview(pk):
         return HttpResponse("Preview unavailable for this format. Use Download to open the original file.",content_type="text/plain")
     response = HttpResponse(data,content_type=mime)
     response["Content-Disposition"] = content_disposition_header(False,doc.name)
+    if mime == "application/pdf" and query and "render" in query:
+        from .pdf import document, pdfium
+        try:
+            return document(response, query)
+        except (pdfium.PdfiumError, ValueError, OverflowError):
+            raise Http404
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"
     return response
 
 
-def monthly_zip(first):
-    docs = FinanceFile.objects.filter(entry__kind="Expense",entry__void=False,
-        entry__day__year=first.year,entry__day__month=first.month).select_related("entry").order_by("entry__day","pk")
+def expense_zip(first, all_months=False):
+    docs = FinanceFile.objects.filter(entry__kind="Expense",entry__void=False)
+    if not all_months:
+        docs = docs.filter(entry__day__year=first.year,entry__day__month=first.month)
+    docs = docs.select_related("entry").order_by("entry__day","pk")
+    period = "all-months" if all_months else first.strftime("%Y-%m")
     if not docs.exists():
         raise Http404
     stream = SpooledTemporaryFile(max_size=2**20)
@@ -58,9 +67,11 @@ def monthly_zip(first):
         with ZipFile(stream,"w") as archive:
             for doc in docs.iterator(chunk_size=1):
                 name = get_valid_filename(f"{doc.entry.day}_{doc.entry_id}_{doc.pk}_{doc.name}")[:235]
+                if all_months:
+                    name = f"{doc.entry.day:%Y-%m}/{name}"
                 archive.writestr(name,cipher().decrypt(bytes(doc.encrypted)))
         stream.seek(0)
-        response = FileResponse(stream,as_attachment=True,filename=f"Expense-documents-{first:%Y-%m}.zip")
+        response = FileResponse(stream,as_attachment=True,filename=f"Expense-documents-{period}.zip")
         response["Cache-Control"]="private, no-store"
         return response
     except Exception:

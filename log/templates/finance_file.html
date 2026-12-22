@@ -1,2 +1,3 @@
 <form class="flex file" method="post" onsubmit="return confirm('Remove this attachment?')">{% csrf_token %}<input type="hidden" name="document" value="{{doc.pk}}">
+{% if doc.entry_id and obj.kind == 'Expense' %}<a data-expense-view href="?page=Expenses&month={{month}}&documents=1&preview={{doc.pk}}">View invoice</a>{% endif %}
 <a href="{{base}}&file={{doc.pk}}">↓ {{doc.name}}</a><button class="outline mini" name="action" value="remove">Remove</button></form>

@@ -1,0 +1,74 @@
+<button id="bell22" type="button" aria-label="Notifications" aria-haspopup="dialog" data-token="{{csrf_token}}">
+<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 10a7 7 0 1 1 14 0c0 4 2 5 2 7H3c0-2 2-3 2-7M10 20q2 3 4 0"/></svg><span>Notifications</span><b hidden></b></button>
+<dialog id="alerts22" aria-label="Notifications">
+<div class="top22"><strong>Notifications</strong><button type="button" aria-label="Close notifications">✕</button></div>
+<div class="top22"><small role="status"></small><button type="button" id="all22">Mark all read</button></div>
+<div id="items22"></div>
+</dialog>
+<style>
+#bell22{display:flex;align-items:center;gap:9px;margin:0 0 9px;padding:10px;border-radius:11px;background:#f6f0fc;color:#572076;font-size:14px;font-weight:650;border:none;box-shadow:none;flex-shrink:0}
+#bell22 b{margin-left:auto;color:white;background:#ba1b65;font-size:12px;border-radius:20px;min-width:22px;padding:3px 6px}
+#alerts22{position:fixed;inset:78px auto auto 244px;margin:0;width:min(425px,94vw);max-height:78vh;padding:18px;border-radius:18px;border:1px solid #e7dfef;color:#321d48;box-shadow:0 12px 40px #28102924}
+#alerts22::backdrop{background:#23103324}
+#alerts22 .top22{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+#alerts22 strong{font-size:20px}
+#alerts22 button{font-size:13px;color:#742889;padding:6px;background:none;border:none;box-shadow:none}
+#alerts22 button:disabled{color:#857c90}
+#alerts22 a{display:block;padding:13px 14px;margin:8px 0;background:#f7f3fc;color:#542271;border-radius:12px;text-decoration:none;font-size:14px;overflow-wrap:anywhere}
+#alerts22 a.due22{background:#fff0f3;color:#ab1543}
+#alerts22 a.read22{background:#f7f8fa;color:#635a71}
+#alerts22 a:hover{outline:1px solid #bc9cce}
+#alerts22 a span{display:block;margin-top:4px;font-weight:400;color:#51475e;line-height:1.45}
+#alerts22 a:not(.read22) b:before{content:'●';font-size:11px;color:#c11a63;margin-right:7px}
+@media(max-width:1100px){#bell22{margin:0;padding:6px;gap:3px}#bell22 span{display:none}#alerts22{inset:70px auto auto 50%;transform:translateX(-50%)}}
+</style>
+<script>
+(()=>{
+ const bell=document.querySelector('#bell22'), badge=bell.querySelector('b'), panel=document.querySelector('#alerts22');
+ const box=panel.querySelector('#items22'), status=panel.querySelector('small'), all=panel.querySelector('#all22');
+ document.body.append(panel);
+ let pending=[],seq=0;
+ async function refresh(tokens=[]){
+   const id=++seq;
+   try{
+     const opts={cache:'no-store'};
+     if(tokens.length)Object.assign(opts,{method:'POST',body:new URLSearchParams(tokens.map(t=>['token',t])),headers:{'X-CSRFToken':bell.dataset.token}});
+     const response=await fetch('/notifications/',opts);
+     if(!response.ok)throw Error();
+     const data=await response.json();if(id!==seq)return;
+     pending=data.items.filter(i=>!i.read).map(i=>i.token);
+     badge.textContent=data.unread;badge.hidden=!data.unread;
+     bell.setAttribute('aria-label','Notifications, '+data.unread+' unread');
+     all.disabled=!pending.length;
+     status.textContent=data.items.length?data.unread+' unread':'You’re all caught up.';
+     box.replaceChildren();
+     for(const item of data.items){
+       const link=document.createElement('a'), label=document.createElement('b'), text=document.createElement('span');
+       link.href=item.url;link.className=(item.read?'read22 ':'')+(item.urgent?'due22':'');
+       label.textContent=item.label;text.textContent=item.text;
+       link.append(label,text);box.append(link);
+       link.onclick=async e=>{
+         if(e.ctrlKey||e.metaKey||e.shiftKey)return;
+         e.preventDefault();panel.close();
+         if(!item.read)await refresh([item.token]);
+         location.assign(item.url);reveal();
+       };
+     }
+   }catch{if(id===seq){status.textContent='Unable to refresh. Try again shortly.';box.replaceChildren();all.disabled=true;badge.hidden=true}}
+ }
+ function reveal(){
+   if(!/^#(message-(team|\d+)|task-[a-f0-9]+)$/.test(location.hash))return;
+   const el=document.getElementById(location.hash.slice(1));
+   if(el){if(el.tagName==='DETAILS')el.open=true;el.scrollIntoView({block:'center'})}
+ }
+ window.addEventListener('DOMContentLoaded',reveal);
+ window.addEventListener('hashchange',reveal);
+ bell.onclick=()=>{panel.showModal();refresh()};
+ panel.querySelector('button').onclick=()=>panel.close();
+ panel.onclick=e=>{if(e.target===panel && !panel.matches(':hover'))panel.close()};
+ all.onclick=()=>refresh(pending);
+ setInterval(()=>{if(!document.hidden)refresh()},30000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+ refresh();
+})();
+</script>

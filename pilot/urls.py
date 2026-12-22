@@ -6,7 +6,9 @@ from log.views import home
 from log.clickup import preview
 
 from log.learning import activity
+from log.notifications import inbox
 urlpatterns = [
+    path("notifications/", inbox),
     path("learning-activity/", activity),
     path("backup/", export),
     path("setup/", setup),

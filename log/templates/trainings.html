@@ -136,17 +136,31 @@ url.onchange=()=>{
 <section><label>Deadline (optional)</label><input type="date" name="due"><div class="write"><textarea rows="6" name="instructions">{{post.instructions}}</textarea>{% include "training_editor.html" with caption="Instructions" %}</div>
 <p>Employees see a dashboard reminder until they finish. Reassigning replaces the deadline and instructions but keeps progress.</p>
 <button class="cta" name="act" value="assign">Assign training</button></section></div></form>
+<section><h2>Current assignments</h2>
+<small>Remove an assignment to take it off the employee’s list. Reassign later to restore their progress.</small>
+{% for entry in existing %}<div class="stripe lr" data-course="{{entry.training_id}}">
+<b class="wide">{{entry.training.title}}</b><span class="wide">{{entry.user.get_full_name|default:entry.user.username}}</span>
+{% include "remove_assignment.html" with person=entry.user title=entry.training.title %}
+</div>{% empty %}<p>No assignments yet.</p>{% endfor %}
+<p id="no-assigned22" hidden>No employees assigned to this training.</p></section>
+<script>
+(()=>{
+ const select=document.querySelector('select[name=training]');
+ const rows=[...document.querySelectorAll('.stripe[data-course]')];
+ function filter(){
+   rows.forEach(row=>row.hidden=!!select.value && row.dataset.course!==select.value);
+   document.getElementById('no-assigned22').hidden=!rows.length||rows.some(row=>!row.hidden);
+ }
+ select.addEventListener('change',filter);filter();
+})();
+</script>
 {% elif page == "Progress" %}
 <form><input type="hidden" name="page" value="Progress"><select name="course" onchange="this.form.submit()"><option value="">All trainings including archived</option>{% for c in courses %}<option value="{{c.pk}}" {% if c == course %}selected{% endif %}>{{c}}</option>{% endfor %}</select></form>
 <section class="lr"><div class="wide">Assignments<h2>{{total}}</h2></div><div class="wide">Completed<h2>{{complete}}</h2></div><div class="wide">In progress<h2>{{started}}</h2></div><div class="wide">Not started<h2>{{remaining}}</h2></div></section>
-<section><h2>Progress by employee</h2>
-{% for person,rows,n,pct in groups %}<details><summary><div class="lr"><b class="wide">{{person.get_full_name|default:person.username}}</b><progress max="100" value="{{pct}}"></progress>{{pct}}% <span class="tag">{{n}} of {{rows|length}} complete</span></div></summary>
-{% for entry,row in rows %}<details class="stripe"><summary>{{row.course}} {% if row.course.status != 'Published' %}· {{row.course.status}}{% endif %} · {{row.count}}/{{row.total}} lessons · {{row.seconds|video_time}} · {{row.state}} {{row.completed|date:"M j, Y"}}
-{% if entry.due and not row.completed %} · {% if entry.due < today %}Overdue{% else %}Due{% endif %} {{entry.due}}{% endif %}</summary>
-{% for l in row.lessons %}<p>{{l.title}} · {% if l.video_count %}{{l.checked}}/{{l.video_count}} videos · {% endif %}{% if l.finished %}✓ Completed{% else %}Pending{% endif %}</p>{% endfor %}</details>{% endfor %}</details>{% empty %}No employee assignments yet.{% endfor %}</section>
+{% include "employee_training_progress.html" %}
 {% elif page == "Trainings" and course %}
 {% if preview %}<a href="{{edit}}">← Back to editor · Preview only</a>{% endif %}
-<h2>{{course}}</h2>{% if enrollment.due %}<p>Due {{enrollment.due}}</p>{% endif %}{% if description_html %}<details class="soft"><summary>▸ Training description · Click to open or close</summary><div class="ql-editor formatted">{{description_html}}</div></details>{% endif %}
+<h2>{{course}}</h2>{% if enrollment.due %}<p>Due {{enrollment.due}}</p>{% endif %}{% if description_html %}<div class="soft" style="margin:14px 0"><b>Training description</b><div class="ql-editor formatted">{{description_html}}</div></div>{% endif %}
 {% if enrollment.instructions %}<div class="ql-editor formatted soft">{{instructions_html}}</div>{% endif %}
 <div class="pair"><section>
 {% if lesson %}<div class="lr"><h2 class="wide">{{lesson.title}}</h2>{% if staff %}<a href="{{edit}}&lesson={{lesson.pk}}">Edit lesson ↗</a>{% endif %}</div><p>{{lesson.get_kind_display}} · {{lesson.duration_seconds|video_time}}</p>
@@ -159,8 +173,8 @@ url.onchange=()=>{
 {% if not preview %}{% if lesson.finished %}<p class="tag">✓ Lesson complete</p>{% if info.next %}<a href="{{mine}}&course={{course.pk}}">Continue training →</a>{% else %}<h3>Great work! You finished this training.</h3>{% endif %}
 {% elif lesson.kind != "Series" %}<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}<br><button name="act" value="done" class="cta">✓ Mark lesson complete</button></form>{% endif %}{% endif %}
 {% else %}No lessons yet.{% endif %}</section>
-<div><section><h3>{{info.count}} of {{info.total}} lessons complete</h3><progress max="100" value="{{info.percent}}"></progress>
-{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}><a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{{forloop.counter}}. {{l.title}} · {{l.duration_seconds|video_time}} {% if l.finished %}✓{% endif %}</a></p>{% endfor %}</section>
+<div><section><h3>{{info.count}} of {{info.total}} lessons complete · {{info.percent}}%</h3><progress max="100" style="width:100%" aria-label="Training progress" value="{{info.percent}}"></progress>
+{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}><a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{{forloop.counter}}. {{l.title}} · {{l.duration_seconds|video_time}} {% if l.video_count %}· {{l.percent}}%{% endif %} {% if l.finished %}✓{% endif %}</a></p>{% endfor %}</section>
 {% for file in assets %}{% if file.role == "resource" %}<p><a href="{{mine}}&file={{file.id}}">↓ {{file.name}}</a></p>{% endif %}{% endfor %}
 {% for label,url in links %}<p><a href="{{url}}" target="_blank" rel="noopener noreferrer">{{label}} ↗</a></p>{% endfor %}</div></div>
 {% else %}

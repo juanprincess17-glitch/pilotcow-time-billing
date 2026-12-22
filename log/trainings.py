@@ -367,10 +367,13 @@ def summary(course, user, done):
             item.checked=VideoDone.objects.filter(user=user,video__lesson=item).count()
             partial=partial or bool(item.checked)
         item.finished = done.get((user.pk,item.pk))
+        item.credit = 1 if item.finished else (
+            item.checked / item.video_count if item.kind == "Series" and item.video_count else 0)
+        item.percent = 100 if item.finished else min(99, round(100 * item.credit))
     finished = [i.finished for i in lessons if i.finished]
     complete = len(finished)==len(lessons) and bool(lessons)
     return dict(course=course, lessons=lessons, count=len(finished), total=len(lessons),
-                percent=int(len(finished)*100/max(len(lessons),1)),
+                percent=100 if complete else min(99, round(100 * sum(i.credit for i in lessons) / max(len(lessons),1))),
                 seconds=sum(i.duration_seconds for i in lessons) if all(i.duration_seconds for i in lessons) else None,
                 next=next((i for i in lessons if not i.finished),None),
                 state="Completed" if complete else "In progress" if finished or partial else "Not started",
@@ -546,7 +549,21 @@ def screen(r,page,nav,admin_groups):
                 return redirect(library+f"&course={obj.pk}"+("&add=1" if "add" in post else ""))
             initial_html = richtext(form["description"].value() or "")
             mode="editor"
+    if page in ("Assign","Progress") and action=="unassign":
+        if not staff or not re.fullmatch(r"[0-9]{1,18}", post.get("assignment","")):
+            raise PermissionDenied
+        with transaction.atomic():
+            assignment = get(Enrollment.objects.select_for_update(), pk=post["assignment"],
+                             user__is_staff=False)
+            title = assignment.training.title
+            name = assignment.user.get_full_name() or assignment.user.username
+            assignment.delete()
+        messages.success(r, f"Removed {title} from {name}’s trainings. Saved progress was kept.")
+        return redirect(f"/?page={page}" + (f"&course={course.pk}" if course else ""))
     if page=="Assign":
+        existing = Enrollment.objects.filter(user__is_staff=False).select_related(
+            "training","user").defer("training__cover","training__description","instructions").order_by(
+            "training__title","user__first_name","user__username")
         if action=="assign":
             selected = get(published,pk=post["training"])
             recipients = people if post.get("all") else people.filter(pk__in=post.getlist("person"))
@@ -595,7 +612,7 @@ def screen(r,page,nav,admin_groups):
                 description_html = richtext(course.description)
                 instructions_html = richtext(enrollment.instructions) if enrollment else ""
                 preview = course.status!="Published" or "preview" in q
-                lesson = lesson or info["next"] or next(iter(info["lessons"]),None)
+                lesson = next((l for l in info["lessons"] if l == lesson), None) or info["next"] or next(iter(info["lessons"]),None)
                 if lesson:
                     content = richtext(lesson.content)
                     links = list(resources(lesson.links))
@@ -615,6 +632,7 @@ def screen(r,page,nav,admin_groups):
             listing = courses if page=="Library" else visible
             if page=="Library" and not arranging and q.get("status"):
                 listing = listing.filter(status=q["status"])
+            progress_rows = []
             cards=[]
             category_counts={}
             history = []
@@ -625,6 +643,8 @@ def screen(r,page,nav,admin_groups):
             listing = listing.annotate(employee_count=Count("enrollments",filter=Q(enrollments__user__is_staff=False)))
             for item in listing.order_by("rank","id"):
                 row = summary(item,user,done)
+                if page=="Trainings":
+                    progress_rows.append(row)
                 if search and search not in item.title.casefold() and not any(search in i.title.casefold() for i in row["lessons"]):
                     continue
                 if page=="Trainings" and q.get("status") and q["status"]!=row["state"]:
@@ -644,6 +664,19 @@ def screen(r,page,nav,admin_groups):
                 cards.sort(key=lambda row:-row["course"].pk)
             elif sort=="progress" and page=="Trainings":
                 cards.sort(key=lambda row:-row["percent"])
+            if page=="Trainings":
+                total_courses = len(progress_rows)
+                finished_courses = sum(bool(row["completed"]) for row in progress_rows)
+                in_progress = sum(row["state"]=="In progress" for row in progress_rows)
+                not_started = total_courses - finished_courses - in_progress
+                lesson_total = sum(row["total"] for row in progress_rows)
+                lesson_done = sum(row["count"] for row in progress_rows)
+                credit = sum(l.credit for row in progress_rows for l in row["lessons"])
+                overall = 100 if lesson_total and lesson_done == lesson_total else min(
+                    99,round(100 * credit / max(lesson_total,1)))
+                cards.sort(key=lambda row: bool(row["completed"]))
+                visible_completed = sum(bool(row["completed"]) for row in cards)
+                visible_active = len(cards) - visible_completed
             statuses = ["Draft","Published","Archived"] if page=="Library" else ["Not started","In progress","Completed"]
     response = render(r,"trainings.html",locals())
     # YouTube requires the embedding origin for playback and the duration probe.

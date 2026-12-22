@@ -217,7 +217,8 @@ def document(response, query):
             raise Http404
         page = doc[index]
         try:
-            bitmap = page.render(scale=1.8)
+            scale = min(1.8, 2400 / max(1, *page.get_size()))
+            bitmap = page.render(scale=scale)
             try:
                 out = HttpResponse(content_type="image/png")
                 bitmap.to_pil().save(out, format="PNG")

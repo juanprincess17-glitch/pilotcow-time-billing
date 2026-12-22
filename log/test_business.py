@@ -243,11 +243,15 @@ class BusinessTests(TestCase):
         preview=self.client.get(url+'&preview='+str(doc.pk))
         self.assertEqual(preview['Content-Type'],'application/pdf')
         self.assertEqual(preview.content,b'%PDF-one')
+        archive=self.client.get(url+"&zip=all")
+        with ZipFile(BytesIO(b"".join(archive.streaming_content))) as z:
+            self.assertEqual([n[:7] for n in z.namelist()],["2026-11","2026-12","2026-12"])
+            self.assertEqual([z.read(n) for n in z.namelist()],[b"other month",b"%PDF-one",b"%PDF-two"])
         archive=self.client.get(url+'&zip=1&status=missing')
         with ZipFile(BytesIO(b''.join(archive.streaming_content))) as z:
             self.assertEqual([z.read(n) for n in z.namelist()],[b'%PDF-one',b'%PDF-two'])
         self.client.force_login(User.objects.create(username='other',is_staff=True))
-        for suffix in ('','&zip=1','&preview='+str(doc.pk)):
+        for suffix in ('','&zip=1','&zip=all','&preview='+str(doc.pk)):
             self.assertEqual(self.client.get(url+suffix).status_code,403)
 
     @patch("log.business.localday",return_value=date(2026,12,18))

@@ -1,4 +1,32 @@
 {% load training_time %}
+{% if page == "Trainings" %}
+<style>
+.my22{display:flex;align-items:center;flex-wrap:wrap;gap:18px;padding:20px 24px;border:1px solid #eadff6;background:linear-gradient(110deg,#f3edff,#fff6fa);border-radius:18px;margin:12px 0 22px}
+.my22 .ring{width:80px;height:80px;display:grid;place-items:center;border-radius:50%;background:conic-gradient(#782e9e var(--pct),#e4daef 0)}
+.my22 .ring b{display:grid;place-items:center;background:white;border-radius:50%;width:64px;height:64px;font-size:21px;color:#632480}
+.my22 .headline{flex:1 1 215px}
+.my22 .headline strong{font-size:18px}
+.my22 small{display:block;margin-top:4px}
+.my22 nav{display:flex;gap:10px;flex-wrap:wrap}
+.my22 nav a{background:white;border:1px solid #ede4f6;color:#492562;border-radius:12px;padding:11px 16px;font-size:13px;text-decoration:none}
+.my22 nav a:hover,.my22 nav a[aria-current]{border-color:#702798}
+.my22 nav b{display:block;font-size:20px;margin-bottom:3px}
+.my22 nav a:last-child{color:#00725a}
+.learn .group22{grid-column:1/-1;margin:12px 0 0;font-size:18px}
+.learn .group22.finished{color:#00755e}
+@media(max-width:650px){.my22{padding:14px;gap:10px}.my22 nav{width:100%;gap:4px}.my22 nav a{padding:8px;flex:auto;font-size:12px}}
+</style>
+<div class="my22">
+<div class="ring" style="--pct:{{overall}}%"><b>{{overall}}%</b></div>
+<div class="headline"><strong>Overall lesson progress</strong>
+<small>{{lesson_done}} of {{lesson_total}} lessons complete · {{total_courses}} training{{total_courses|pluralize}}</small>
+<small>Includes partial credit for completed videos.</small></div>
+<nav aria-label="Training status">
+<a href="{{mine}}&status=Not%20started" {% if q.status == 'Not started' %}aria-current="page"{% endif %}><b>{{not_started}}</b>Not started</a>
+<a href="{{mine}}&status=In%20progress" {% if q.status == 'In progress' %}aria-current="page"{% endif %}><b>{{in_progress}}</b>In progress</a>
+<a href="{{mine}}&status=Completed" {% if q.status == 'Completed' %}aria-current="page"{% endif %}><b>{{finished_courses}}</b>Completed →</a>
+</nav></div>
+{% endif %}
 {% if arranging %}
 <p class="soft">Drag a card or use Earlier and Later. Employees see the saved order for their assigned trainings. Drafts and archived items stay hidden from employees.</p>
 <form method="post" id="order-form">{% csrf_token %}<input type="hidden" name="act" value="arrange">
@@ -27,6 +55,10 @@
 {% endif %}
 <div class="training-grid" id="training-grid">
 {% for row in cards %}
+{% if page == "Trainings" %}{% ifchanged row.completed|yesno:"yes,no,no" %}
+{% if row.completed %}<h2 class="group22 finished">✓ Completed trainings · {{visible_completed}}</h2>
+{% else %}<h2 class="group22">To finish · {{visible_active}}</h2>{% endif %}
+{% endifchanged %}{% endif %}
 <article class="course-tile" {% if arranging %}draggable="true"{% endif %}>
 <div class="cover-band tone-{{row.course.id|divisibleby:2|yesno:'a,b'}}" style="--ink:{{row.course.category.color}}">
 {% if row.course.cover %}<img loading="lazy" src="/?page={{page}}&cover={{row.course.pk}}" alt="">{% else %}<span class="tile-icon">{{row.course.category.icon}}</span>{% endif %}
@@ -34,7 +66,7 @@
 <b class="tile-category">{{row.course.category}}</b></div>
 <div class="tile-content">
 <h3>{{row.course}}</h3>
-<small>{{row.total}} lesson{{row.total|pluralize}} · {{row.seconds|video_time}} {% if row.assignment.due %} · Due {{row.assignment.due}}{% endif %}</small>
+<small>{{row.total}} lesson{{row.total|pluralize}} · {{row.seconds|video_time}} {% if row.completed %} · Completed {{row.completed|date:"M j, Y"}}{% elif row.assignment.due %} · Due {{row.assignment.due}}{% endif %}</small>
 {% if arranging %}
 <input type="hidden" name="ordered" value="{{row.course.id}}">
 <div class="tile-actions"><b>⠿ Move</b><button type="button" data-shift="-1">← Earlier</button><button type="button" data-shift="1">Later →</button></div>
@@ -44,11 +76,11 @@
 {% if row.course.status == "Published" %}<a class="cta" href="?page=Assign&course={{row.course.id}}">Assign</a>{% endif %}</div>
 {% else %}
 <progress max="100" value="{{row.percent}}" aria-label="{{row.course}} completion"></progress>
-<div class="tile-actions"><small>{{row.count}}/{{row.total}} done</small><span {% if row.state != "Not started" %}class="tag"{% endif %}>{% if row.completed %}✓ {% endif %}{{row.state}}</span>
+<div class="tile-actions"><small>{{row.count}}/{{row.total}} done · {{row.percent}}%</small><span {% if row.state != "Not started" %}class="tag"{% endif %}>{% if row.completed %}✓ {% endif %}{{row.state}}</span>
 <a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.state == "In progress" %}Continue{% else %}Start{% endif %} →</a></div>
 {% endif %}
 </div></article>
-{% empty %}<p>No trainings to show.</p>{% endfor %}
+{% empty %}<p>{% if page == "Trainings" and q.status == "Completed" %}No completed trainings match this view. Finished trainings appear here automatically.{% else %}No trainings to show.{% endif %}</p>{% endfor %}
 </div>
 {% if arranging %}</form>{% endif %}
 <script src="/static/training/library19.js"></script>

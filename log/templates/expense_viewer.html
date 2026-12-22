@@ -1,0 +1,52 @@
+<dialog id="expense-view22" aria-labelledby="expense-title22">
+<div class="flex"><b id="expense-title22">Expense document</b>
+<a class="outline" download>Download</a><button type="button">Close</button></div>
+<div style="max-height:65vh;overflow:auto;background:#f6f5fa"><img alt="Expense invoice" hidden style="width:100%;height:auto"></div>
+<div class="flex"><button type="button" disabled>Previous</button><span role="status"></span><button type="button" disabled>Next</button></div>
+</dialog>
+<style>
+#expense-view22{box-sizing:border-box;width:min(1040px,96vw);border:0;border-radius:16px;padding:16px;background:white;color:#35204c}
+#expense-view22::backdrop{background:#20153299}
+#expense-view22 .flex{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+#expense-view22 b{flex:1;overflow-wrap:anywhere}
+#expense-view22 iframe{width:100%;height:72vh;border:0;background:#f5f4f8}
+</style>
+<script>
+(()=>{
+ const modal=document.querySelector('#expense-view22'), frame=modal.querySelector('img');
+ modal.querySelector('button').onclick=()=>modal.close();
+ const [,back,next]=modal.querySelectorAll('button'),status=modal.querySelector('span');
+ let source,page,blob,request=0;
+ function clear(){
+   request++;frame.hidden=true;frame.removeAttribute('src');
+   if(blob)URL.revokeObjectURL(blob);
+ }
+ modal.onclose=clear;
+ async function show(n){
+   clear();const id=request;
+   back.disabled=next.disabled=true;status.textContent='Loading…';
+   try{
+     const response=await fetch(source+'&render='+n);
+     if(!response.ok||!response.headers.get('Content-Type')?.startsWith('image/'))throw Error();
+     const data=await response.blob();if(id!==request)return;
+     const pages=Number(response.headers.get('X-Pages'))||1;
+     frame.src=blob=URL.createObjectURL(data);
+     await frame.decode();if(id!==request)return;
+     page=n;frame.hidden=false;frame.parentElement.scrollTop=0;
+     back.disabled=n<=1;next.disabled=n>=pages;status.textContent=n+' / '+pages;
+   }catch{if(id===request)status.textContent='Preview unavailable. Download the original file to view it.'}
+ }
+ back.onclick=()=>show(page-1);next.onclick=()=>show(page+1);
+ document.querySelectorAll('a[data-expense-view]').forEach(link=>link.onclick=e=>{
+   if(!modal.showModal||e.ctrlKey||e.metaKey||e.shiftKey)return;
+   e.preventDefault();
+   const url=new URL(link.href);
+   const file=url.searchParams.get('preview');
+   modal.querySelector('b').textContent=link.closest('.document')?.querySelector('small')?.textContent||link.closest('.line')?.querySelector('b')?.textContent||'Expense invoice';
+   url.searchParams.delete('preview');url.searchParams.delete('documents');url.searchParams.set('file',file);
+   modal.querySelector('a').href=url.href;
+   source=link.href;show(1);
+   modal.showModal();
+ });
+})();
+</script>

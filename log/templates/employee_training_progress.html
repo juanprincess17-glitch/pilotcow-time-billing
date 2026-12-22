@@ -1,0 +1,48 @@
+{% load training_time %}
+<style>
+.learn .report22{--line:#eee9f6;--purple:#722899}
+.report22 .employee22{display:flex;gap:14px;align-items:center;padding:16px;background:linear-gradient(110deg,#f2ebff,#fff5fa);border-radius:14px;margin:22px 0 4px;flex-wrap:wrap}
+.report22 .initial22{background:#642583;color:white;border-radius:50%;display:grid;place-items:center;width:42px;height:42px;font-weight:700}
+.report22 .employee22 strong{font-size:17px;flex:1 1 170px}
+.report22 .employee22 small{display:block;font-weight:400;margin-top:4px}
+.report22 .meter22{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--purple);min-width:0}
+.report22 .rail22{height:8px;background:#ebe6f3;border-radius:8px;flex:1;min-width:55px;overflow:hidden}
+.report22 .rail22 i{display:block;height:100%;background:var(--purple);border-radius:8px}
+.report22 .meter22 b{width:43px;text-align:right}
+.report22 .employee22 .meter22{width:min(280px,100%)}
+.report22 .row22{display:grid;grid-template-columns:2.2fr 1.2fr 1fr 1.05fr;align-items:center;gap:24px;padding:14px 12px}
+.report22 .head22{color:#706580;font-size:13px;font-weight:600}
+.report22 details{border-top:1px solid var(--line)}
+.report22 summary{list-style:none;color:#322044;font-size:15px}
+.report22 summary:hover{background:#faf8ff}
+.report22 summary small{display:block;margin:4px 0 0 19px;font-weight:400}
+.report22 .title22:before{content:'›';display:inline-block;width:19px;color:#792598;font-size:19px}
+.report22 [open] .title22:before{content:'⌄'}
+.report22 .state22{justify-self:start;background:#f0f2f7;color:#59657b;font-size:12px;border-radius:18px;padding:6px 12px}
+.report22 .active22 .state22{color:#71228d;background:#f3eaff}
+.report22 .done22 .state22{color:#00705b;background:#dff9ef}
+.report22 .done22{--purple:#008365}
+.report22 .date22{font-size:13px;font-weight:500;color:#625973}
+.report22 .late22{color:#b01a49;font-weight:bold}
+.report22 .lesson22{display:flex;gap:14px;justify-content:space-between;padding:10px 22px;background:#f9f8fc;font-size:14px}
+@media(max-width:940px){.report22 .head22{display:none}.report22 .row22:not(.head22){grid-template-columns:1fr 1fr;gap:10px}.report22 .title22{grid-column:1/-1}.report22 .meter22{grid-column:1/-1}}
+</style>
+<section class="report22">
+<h2>Progress by employee</h2>
+<small>Expand a training for lesson details. Each lesson counts equally. Completed videos give partial credit within a lesson.</small>
+{% for person,rows,n,pct in groups %}
+<div class="employee22"><span class="initial22">{{person.first_name.0|default:person.username.0|upper}}{{person.last_name.0|upper}}</span>
+<strong>{{person.get_full_name|default:person.username}}<small>{{n}} of {{rows|length}} complete · Trainings</small></strong>
+<div class="meter22"><div class="rail22"><i style="width:{{pct}}%"></i></div><b>{{pct}}%</b></div></div>
+<div class="row22 head22"><span>Training &amp; duration</span><span>Lesson progress</span><span>Status</span><span>Due / completed</span></div>
+{% for entry,row in rows %}
+<details class="{% if row.completed %}done22{% elif row.state == 'In progress' %}active22{% endif %}">
+<summary class="row22"><span class="title22">{{row.course}} {% if row.course.status != 'Published' %}· {{row.course.status}}{% endif %}<small>{{row.count}}/{{row.total}} lessons · {{row.seconds|video_time}}</small></span>
+<span class="meter22"><span class="rail22"><i style="width:{{row.percent}}%"></i></span><b>{{row.percent}}%</b></span>
+<span class="state22">{{row.state}}</span>
+<span class="date22 {% if not row.completed and entry.due and entry.due < today %}late22{% endif %}">{% if row.completed %}{{row.completed|date:"M j, Y"}}{% elif entry.due %}{% if entry.due < today %}Overdue · {% else %}Due · {% endif %}{{entry.due|date:"M j, Y"}}{% else %}—{% endif %}</span></summary>
+{% for l in row.lessons %}<div class="lesson22"><span>{{forloop.counter}}. {{l.title}} {% if l.video_count %}· {{l.checked}}/{{l.video_count}} videos{% endif %}</span><b>{% if l.finished %}✓ Completed · {% endif %}{{l.percent}}%</b></div>{% endfor %}
+<div style="text-align:right;padding:10px">{% include "remove_assignment.html" with title=row.course.title %}</div>
+</details>{% endfor %}
+{% empty %}<p>No employee assignments yet.</p>{% endfor %}
+</section>

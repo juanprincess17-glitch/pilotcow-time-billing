@@ -563,10 +563,11 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     if page=="Expenses" and "documents" in q and r.method=="GET":
         from . import expense_docs
         if "preview" in q:
-            return expense_docs.preview(q["preview"])
+            return expense_docs.preview(q["preview"], q)
         if "zip" in q:
-            return expense_docs.monthly_zip(first)
+            return expense_docs.expense_zip(first, all_months=q["zip"]=="all")
         library=expense_docs.library(q,first)
+        any_files=FinanceFile.objects.filter(entry__kind="Expense", entry__void=False).exists()
         month_has_files=FinanceFile.objects.filter(entry__kind="Expense",entry__void=False,entry__day__gte=first,entry__day__lt=nxt).exists()
         page_title="Expense documents"
         return render(r,"expense_documents.html",locals())

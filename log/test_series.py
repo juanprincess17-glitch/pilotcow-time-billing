@@ -40,6 +40,8 @@ class SeriesTests(TestCase):
         self.assertEqual(r["Content-Type"],"video/mp4")
         self.assertEqual(b"".join(r.streaming_content),b"ftyp")
         for clip in (a,b,c):
+            if clip==b:
+                self.assertContains(self.client.get(view),"1 of 3 videos complete · 33%")
             self.assertEqual(self.client.get(view).context["resume"],clip)
             self.assertEqual(self.client.post(view,dict(act="video",video=clip.pk,watched="on")).status_code,302)
         self.assertFalse(pending(self.employee).exists())

@@ -5,7 +5,7 @@
 <div class="agenda-head"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><use href="#Priorities"/></svg><h2>Today’s priorities</h2><small>{{local_day|date:"D, M j"}}</small></div>
 <div class="agenda-list">
 {% for note in notes %}{% for key,line in note.tasks %}
-<div class="priority-row">
+<div class="priority-row" id="task-{{key}}">
 <label class="task-check"><input type="checkbox" aria-label="Complete {{line}}" value="{{key}}"></label>
 <div class="task-content">
 <div class="task-meta"><b class="rank"></b>{% if note.client %}<strong>{{note.client}}</strong>{% endif %}<span>{{note.recipient_id|yesno:"For you,Team,Team"}}</span>{% if note.day < local_day %}<span>From {{note.day|date:"M j"}}</span>{% endif %}</div>

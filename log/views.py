@@ -847,7 +847,8 @@ def home(r):
                         target = get(recipients.exclude(pk=source.pk), pk=r.POST.get("destination"))
                         note.recipient = target
                         note.position = 2147483647
-                        note.save(update_fields=["recipient","position"])
+                        note.notified_at = datetime.now(ZoneInfo("Asia/Manila"))
+                        note.save(update_fields=["recipient","position","notified_at"])
                         messages.success(r, f"Reassigned to {target.get_full_name() or target.username}.")
                 return redirect(f"/?page=Priorities&month={month}&priorities={note_day}&progress={target.pk}#progress-{target.pk}")
             status_data = task_progress(note_day, local_day, recipients, assignments)
@@ -878,7 +879,10 @@ def home(r):
                         model.objects.filter(**scope).delete()
                         messages.success(r, "Reminder removed.")
                     elif body and len(body) <= 2000:
-                        model.objects.update_or_create(**scope, defaults={"body": body, "author": u})
+                        defaults = {"body":body, "author":u}
+                        if not model.objects.filter(**scope,body=body).exists():
+                            defaults["notified_at"] = datetime.now(ZoneInfo("Asia/Manila"))
+                        model.objects.update_or_create(**scope, defaults=defaults)
                         messages.success(r, "Reminder saved.")
                     else:
                         messages.error(r, "Enter a reminder of up to 2,000 characters.")

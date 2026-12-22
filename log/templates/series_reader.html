@@ -1,5 +1,5 @@
 {% load training_time %}
-<div class="lr soft"><b class="wide">{{watched|length}} of {{clips|length}} videos complete</b>
+<div class="lr soft"><b class="wide">{{watched|length}} of {{clips|length}} videos complete · {{lesson.percent}}%</b>
 <progress value="{{watched|length}}" max="{{clips|length}}"></progress></div>
 {% for clip in clips %}
 <details id="clip-{{clip.pk}}" class="stripe video-part" {% if clip == resume %}open{% endif %}>
