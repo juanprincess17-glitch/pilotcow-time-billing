@@ -525,6 +525,9 @@ class TrainingCategory(m.Model):
 
 
 class Training(m.Model):
+    rank = m.PositiveIntegerField(default=2147483647)
+    cover = m.BinaryField(blank=True,default=bytes)
+
     title = m.CharField(max_length=180)
     description = m.TextField(blank=True)
     category = m.ForeignKey(TrainingCategory, on_delete=m.PROTECT)
@@ -538,6 +541,9 @@ class Training(m.Model):
 
 
 class Lesson(m.Model):
+    restricted = m.BooleanField(default=False)
+    audience = m.ManyToManyField(User,blank=True,related_name="selected_lessons")
+
     training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="lessons")
     position = m.PositiveIntegerField(default=0)
     title = m.CharField(max_length=180)

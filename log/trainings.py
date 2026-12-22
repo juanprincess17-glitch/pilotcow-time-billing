@@ -16,7 +16,9 @@ from django.db.models import Q, Sum, Count
 from django.http import Http404, StreamingHttpResponse, HttpResponse
 from django.shortcuts import get_object_or_404 as get, redirect, render
 from .training_text import clean_document, plain, richtext
-from PIL import Image
+from PIL import Image, ImageOps
+from io import BytesIO
+from django.db.models import Prefetch
 
 from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, LessonFile, LessonChunk
 from .finance import cipher
@@ -28,9 +30,31 @@ MB = 1024**2
 MANILA = ZoneInfo("Asia/Manila")
 
 
+def allowed_lessons(user):
+    if user.is_staff:
+        return Lesson.objects.all()
+    return Lesson.objects.filter(training__enrollments__user=user).filter(
+        Q(restricted=False) | Q(pk__in=user.selected_lessons.values("pk")))
+
+
+def lesson_prefetch(user, path="lessons"):
+    return Prefetch(path,queryset=allowed_lessons(user),to_attr="accessible_lessons")
+
+
+@transaction.atomic
+def arrange_courses(ids):
+    records=list(Training.objects.select_for_update().only("pk","rank"))
+    by_id={str(obj.pk):obj for obj in records}
+    if len(ids)!=len(records) or set(ids)!=set(by_id):
+        raise ValidationError("The training list changed. Reload and try again.")
+    for index,key in enumerate(ids):
+        by_id[key].rank=index
+    Training.objects.bulk_update(records,["rank"])
+
+
 def pending(user):
     done = LessonDone.objects.filter(user=user).values("lesson_id")
-    courses = Lesson.objects.exclude(pk__in=done).values("training_id")
+    courses = allowed_lessons(user).exclude(pk__in=done).values("training_id")
     return Enrollment.objects.filter(user=user, training__status="Published",
         training_id__in=courses).select_related("training").order_by("due","id")
 
@@ -71,6 +95,33 @@ class CategoryForm(forms.ModelForm):
 
 
 class CourseForm(forms.ModelForm):
+    artwork=forms.FileField(required=False)
+    remove_cover=forms.BooleanField(required=False)
+
+    def clean_artwork(self):
+        file=self.cleaned_data.get("artwork")
+        if not file:
+            return None
+        if file.size>5*MB:
+            raise ValidationError("Choose a cover under 5 MB.")
+        try:
+            with Image.open(file) as image:
+                if image.format not in ("JPEG","WEBP","PNG") or image.width*image.height>20000000:
+                    raise ValueError
+                image.thumbnail((1200,800))
+                result=BytesIO()
+                ImageOps.exif_transpose(image).convert("RGB").save(result,"JPEG",quality=82)
+                return result.getvalue()
+        except (ValueError,OSError,Image.DecompressionBombError,SyntaxError):
+            raise ValidationError("Choose a PNG, JPEG or WebP up to 20 megapixels.")
+
+    def save(self,commit=True):
+        if self.cleaned_data.get("artwork"):
+            self.instance.cover=self.cleaned_data["artwork"]
+        elif self.cleaned_data.get("remove_cover"):
+            self.instance.cover=b""
+        return super().save(commit)
+
     def clean_description(self):
         return clean_document(self.cleaned_data["description"])
 
@@ -80,7 +131,15 @@ class CourseForm(forms.ModelForm):
         widgets = {"description": forms.Textarea(attrs={"rows":5})}
 
 
+class EmployeeChoice(forms.ModelMultipleChoiceField):
+    def label_from_instance(self,person):
+        return person.get_full_name() or person.username
+
+
 class LessonForm(forms.ModelForm):
+    audience=EmployeeChoice(queryset=User.objects.filter(is_staff=False,is_active=True).order_by("first_name","username"),
+                            required=False,widget=forms.CheckboxSelectMultiple)
+
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
         if self.instance.pk:
@@ -95,11 +154,17 @@ class LessonForm(forms.ModelForm):
 
     class Meta:
         model = Lesson
-        fields = ("title","kind","url","content","minutes","links","practice")
+        fields = ("title","kind","url","content","minutes","links","practice","restricted","audience")
         widgets = {"content":forms.Textarea(attrs={"rows":9}),"links":forms.Textarea(attrs={"rows":3})}
 
     def clean(self):
         data = super().clean()
+        if self.instance.restricted and "access_form" not in self.data and "restricted" not in self.data:
+            raise ValidationError("Reload to confirm lesson access before saving.")
+        if not data.get("restricted"):
+            data["audience"]=User.objects.none()
+        elif not data.get("audience"):
+            self.add_error("audience","Select at least one employee or choose everyone assigned.")
         kind = data.get("kind")
         url = data.get("url","")
         if self.instance.pk and self.instance.kind=="Series" and kind!="Series":
@@ -294,7 +359,7 @@ def serve(request,asset):
 
 
 def summary(course, user, done):
-    lessons = list(course.lessons.all())
+    lessons = list(course.accessible_lessons) if hasattr(course,"accessible_lessons") else list(allowed_lessons(user).filter(training=course))
     partial=False
     for item in lessons:
         if item.kind=="Series":
@@ -329,13 +394,19 @@ def screen(r,page,nav,admin_groups):
         raise PermissionDenied
     people = User.objects.filter(is_active=True,is_staff=False).order_by("first_name","username")
     categories = TrainingCategory.objects.all()
-    courses = Training.objects.select_related("category").prefetch_related("lessons")
+    courses = Training.objects.select_related("category").prefetch_related(lesson_prefetch(user))
     published = courses.filter(status="Published")
-    visible = published if staff else published.filter(enrollments__user=user)
+    accessible = allowed_lessons(user)
+    visible = published if staff else published.filter(pk__in=accessible.values("training_id"))
+    if q.get("cover"):
+        item=get(courses if staff else visible,pk=q["cover"])
+        if not item.cover:
+            raise Http404
+        return HttpResponse(bytes(item.cover),content_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
     if q.get("file"):
-        return serve(r,get(LessonFile,pk=q["file"],lesson__training__in=courses if staff else visible))
+        return serve(r,get(LessonFile,pk=q["file"],lesson__in=accessible,lesson__training__in=courses if staff else visible))
     course = get(courses if staff else visible,pk=q["course"]) if q.get("course") else None
-    lesson = get(course.lessons,pk=q["lesson"]) if course and q.get("lesson") else None
+    lesson = get(accessible,training=course,pk=q["lesson"]) if course and q.get("lesson") else None
     cat = get(categories,pk=q["cat"]) if q.get("cat") and staff else None
     category_form = CategoryForm(instance=cat)
     action = post.get("act") if post is not None else None
@@ -348,6 +419,13 @@ def screen(r,page,nav,admin_groups):
     library = "/?page=Library"
     edit = library+f"&course={course.pk}" if course else library
     mine = "/?page=Trainings"
+    if page=="Library" and action=="arrange":
+        try:
+            arrange_courses(post.getlist("ordered"))
+            messages.success(r,"Training order saved.")
+        except ValidationError as exc:
+            messages.error(r,exc.messages[0])
+        return redirect(library)
     if action=="done":
         if not lesson or lesson.kind=="Series" or course.status!="Published":
             raise PermissionDenied
@@ -406,6 +484,7 @@ def screen(r,page,nav,admin_groups):
                         if not lesson:
                             obj.position = course.lessons.count()
                         obj.save()
+                        form.save_m2m()
                         store_files(r,obj)
                         if is_series:
                             save_series(obj,clipset)
@@ -419,7 +498,7 @@ def screen(r,page,nav,admin_groups):
             saved_overview = richtext(course.description)
             mode="lesson"
         elif course or "new" in q:
-            form = CourseForm(post,instance=course)
+            form = CourseForm(post,r.FILES if post is not None else None,instance=course)
             form.fields["category"].queryset = categories.filter(Q(archived=False)|Q(pk=course.category_id if course else None))
             if action=="course" and form.is_valid():
                 obj = form.save()
@@ -451,12 +530,14 @@ def screen(r,page,nav,admin_groups):
         groups = []
         total = complete = started = 0
         for person in people:
-            entries = person.enrollment_set.select_related("training").prefetch_related("training__lessons")
+            entries = person.enrollment_set.select_related("training").prefetch_related(lesson_prefetch(person,"training__lessons"))
             if course:
                 entries = entries.filter(training=course)
             rows = []
             for entry in entries:
                 info = summary(entry.training, person, done)
+                if not info["total"]:
+                    continue
                 rows.append((entry,info))
                 total += 1
                 complete += bool(info["completed"])
@@ -474,7 +555,7 @@ def screen(r,page,nav,admin_groups):
                 description_html = richtext(course.description)
                 instructions_html = richtext(enrollment.instructions) if enrollment else ""
                 preview = course.status!="Published" or "preview" in q
-                lesson = lesson or info["next"] or course.lessons.first()
+                lesson = lesson or info["next"] or next(iter(info["lessons"]),None)
                 if lesson:
                     content = richtext(lesson.content)
                     links = list(resources(lesson.links))
@@ -488,20 +569,21 @@ def screen(r,page,nav,admin_groups):
                             clip.youtube_id = youtube(clip.url) if clip.source=="YouTube" else ""
                         resume = next((v for v in clips if not v.watched), clips[0] if clips else None)
         else:
-            search = q.get("search","").strip().casefold()
+            arranging = page=="Library" and "arrange" in q
+            search = "" if arranging else q.get("search","").strip().casefold()
+            sort = "recommended" if arranging else q.get("sort","recommended")
             listing = courses if page=="Library" else visible
-            if page=="Library" and q.get("status"):
+            if page=="Library" and not arranging and q.get("status"):
                 listing = listing.filter(status=q["status"])
-            if q.get("category"):
-                listing = listing.filter(category_id=q["category"])
-            grouped = {}
+            cards=[]
+            category_counts={}
             history = []
             if page=="Trainings":
                 past = courses.filter(status="Archived",lessons__lessondone__user=user).distinct()
-                history = [summary(item,user,done) for item in past]
+                history = [summary(item,user,done) for item in past if any((user.pk,l.pk) in done for l in item.accessible_lessons)]
             assignments = {e.training_id:e for e in user.enrollment_set.all()}
             listing = listing.annotate(employee_count=Count("enrollments",filter=Q(enrollments__user__is_staff=False)))
-            for item in listing.order_by("category__name","title"):
+            for item in listing.order_by("rank","id"):
                 row = summary(item,user,done)
                 if search and search not in item.title.casefold() and not any(search in i.title.casefold() for i in row["lessons"]):
                     continue
@@ -510,7 +592,18 @@ def screen(r,page,nav,admin_groups):
                 row["assignment"] = assignments.get(item.pk)
                 if staff:
                     row["assigned"] = item.employee_count
-                grouped.setdefault(item.category,[]).append(row)
+                category_counts[item.category]=category_counts.get(item.category,0)+1
+                cards.append(row)
+            result_count=len(cards)
+            category_buttons=sorted(category_counts.items(),key=lambda pair:pair[0].name.casefold())
+            if not arranging and q.get("category"):
+                cards=[row for row in cards if str(row["course"].category_id)==q["category"]]
+            if sort=="title":
+                cards.sort(key=lambda row:row["course"].title.casefold())
+            elif sort=="newest":
+                cards.sort(key=lambda row:-row["course"].pk)
+            elif sort=="progress" and page=="Trainings":
+                cards.sort(key=lambda row:-row["percent"])
             statuses = ["Draft","Published","Archived"] if page=="Library" else ["Not started","In progress","Completed"]
     response = render(r,"trainings.html",locals())
     # YouTube requires the embedding origin for playback and the duration probe.

@@ -1,0 +1,54 @@
+{% load training_time %}
+{% if arranging %}
+<p class="soft">Drag a card or use Earlier and Later. Employees see the saved order for their assigned trainings. Drafts and archived items stay hidden from employees.</p>
+<form method="post" id="order-form">{% csrf_token %}<input type="hidden" name="act" value="arrange">
+{% else %}
+<form class="library-filters" method="get">
+<input type="hidden" name="page" value="{{page}}">
+<div class="lr">
+<input class="wide" type="search" name="search" value="{{q.search}}" placeholder="Search training or lesson titles" aria-label="Search training or lesson titles">
+<select class="wide" name="status" aria-label="Status"><option value="">All statuses</option>{% for state in statuses %}<option {% if q.status == state %}selected{% endif %}>{{state}}</option>{% endfor %}</select>
+<select class="wide" name="sort" aria-label="Sort trainings">
+<option value="recommended">Recommended order</option>
+<option value="newest" {% if sort == "newest" %}selected{% endif %}>Newest first</option>
+<option value="title" {% if sort == "title" %}selected{% endif %}>Title A–Z</option>
+{% if page == "Trainings" %}<option value="progress" {% if sort == "progress" %}selected{% endif %}>Progress · highest first</option>{% endif %}
+</select>
+<button class="cta">Search</button><a href="?page={{page}}">Reset</a>
+</div>
+<div class="library-bar">
+<div class="categories">
+<button type="submit" name="category" value="" aria-pressed="{{q.category|yesno:'false,true,true'}}">All trainings <b>{{result_count}}</b></button>
+{% for cat,n in category_buttons %}<button name="category" value="{{cat.pk}}" aria-pressed="{% if q.category == cat.pk|stringformat:'s' %}true{% else %}false{% endif %}">{{cat.name}} <b>{{n}}</b></button>{% endfor %}
+</div>
+<div class="switch-view"><button type="button" data-view="grid">▦ Grid</button><button type="button" data-view="list">☰ List</button></div>
+</div>
+</form>
+{% endif %}
+<div class="training-grid" id="training-grid">
+{% for row in cards %}
+<article class="course-tile" {% if arranging %}draggable="true"{% endif %}>
+<div class="cover-band tone-{{row.course.id|divisibleby:2|yesno:'a,b'}}" style="--ink:{{row.course.category.color}}">
+{% if row.course.cover %}<img loading="lazy" src="/?page={{page}}&cover={{row.course.pk}}" alt="">{% else %}<span class="tile-icon">{{row.course.category.icon}}</span>{% endif %}
+<b class="tile-number">{{forloop.counter|stringformat:"02d"}}</b>
+<b class="tile-category">{{row.course.category}}</b></div>
+<div class="tile-content">
+<h3>{{row.course}}</h3>
+<small>{{row.total}} lesson{{row.total|pluralize}} · {{row.seconds|video_time}} {% if row.assignment.due %} · Due {{row.assignment.due}}{% endif %}</small>
+{% if arranging %}
+<input type="hidden" name="ordered" value="{{row.course.id}}">
+<div class="tile-actions"><b>⠿ Move</b><button type="button" data-shift="-1">← Earlier</button><button type="button" data-shift="1">Later →</button></div>
+{% elif page == "Library" %}
+<div class="tile-actions"><span class="tag">{{row.course.status}}</span><small>{{row.assigned}} assigned</small>
+<a href="{{library}}&course={{row.course.id}}">Edit</a>
+{% if row.course.status == "Published" %}<a class="cta" href="?page=Assign&course={{row.course.id}}">Assign</a>{% endif %}</div>
+{% else %}
+<progress max="100" value="{{row.percent}}" aria-label="{{row.course}} completion"></progress>
+<div class="tile-actions"><small>{{row.count}}/{{row.total}} done</small><span {% if row.state != "Not started" %}class="tag"{% endif %}>{% if row.completed %}✓ {% endif %}{{row.state}}</span>
+<a class="cta" href="{{mine}}&course={{row.course.id}}">{% if row.completed %}Review{% elif row.state == "In progress" %}Continue{% else %}Start{% endif %} →</a></div>
+{% endif %}
+</div></article>
+{% empty %}<p>No trainings to show.</p>{% endfor %}
+</div>
+{% if arranging %}</form>{% endif %}
+<script src="/static/training/library19.js"></script>
