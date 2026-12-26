@@ -1,7 +1,8 @@
-<section id="receivables" hidden>
+<section id="receivables" {% if page == "Income" %}data-panel26="income-ar"{% else %}hidden{% endif %}>
 <div class="flex"><b>Expected payouts · unpaid invoices</b>
 <div class="segment"><a class="{% if q.scope != 'month' %}current{% endif %}" href="{{base}}&range={{periods}}#receivables">All months</a><a class="{% if q.scope == 'month' %}current{% endif %}" href="{{base}}&range={{periods}}&scope=month#receivables">{{first|date:"M Y"}}</a></div></div>
 {% for i in receivables %}<div class="line flex">
+<div><span class="pill Pending">{{i.state}}</span><small>Received · {{i.currency}} {{i.collected}} · Balance {{i.balance}}</small></div><a class="outline" href="?page=Ledger&receipt={{i.pk}}">Record payment</a>
 <a class="grow" href="?page=Invoices&month={{i.month}}&invoice={{i.pk}}">{{i.client}} · #{{i.number}}<small>Issued {{i.issued|date:"M j, Y"}}{% if i.needs_fee_rate %} · Confirm bank fee conversion{% endif %}</small></a>
 <div style="text-align:right">{% if i.peso_amount != None %}<b>₱{{i.peso_amount|floatformat:"2g"}}</b>{% else %}Rate needed{% endif %}{% if i.currency != "PHP" %}<small>{{i.currency}} {{i.expected}}</small>{% endif %}</div>
 </div>{% empty %}<p>No unpaid invoices.</p>{% endfor %}
@@ -16,6 +17,6 @@
    button.setAttribute('aria-expanded',String(show));
  }
  button.onclick=()=>open(panel.hidden);
- open(location.hash==='#receivables');
+ open(location.hash==="#receivables"||document.body.dataset.area==="Income");
 })();
 </script>

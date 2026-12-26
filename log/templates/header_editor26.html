@@ -1,0 +1,19 @@
+<div class="editor26">
+<div>
+<h3>Card header</h3>
+<label>Gradient{{form.gradient}}</label>
+<p>Software logos · Choose up to four</p>
+<div id="logos26">
+{% for k,icon in form.icons.items %}<label><input type="checkbox" name="logo_ids" value="{{k}}" {% if k in form.logo_ids.value %}checked{% endif %}><img src="{{icon.src}}" alt="">{{icon.name}}</label>{% endfor %}
+</div>
+<details><summary>＋ Upload to logo library</summary>
+<label>Software name<input id="brand26" maxlength="55"></label>
+<label>Logo · PNG, JPEG or WebP up to 2 MB<input id="file26" type="file" accept="image/png,image/jpeg,image/webp"></label>
+<button type="button" id="upload26">Add logo</button></details>
+<small role="status" id="msg26"></small>
+</div>
+<div><small>Live preview</small><div id="preview26" data-auto="{{auto_tone}}">{% include "header26.html" %}</div>
+{% if course.cover %}<small id="legacy26">Remove the saved cover below to use the automatic header without logos.</small>{% endif %}</div>
+</div>
+{{icon_map|json_script:"categoryIcons26"}}
+<script src="/static/training/header26.js" defer></script>

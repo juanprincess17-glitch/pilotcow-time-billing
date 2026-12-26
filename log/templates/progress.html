@@ -19,8 +19,8 @@
 <span class="counts"><span class="pill green">{{group.done}} / {{group.items|length}} done</span>{% if group.pending %}<span class="pill" style="color:#794707;background:#fff1d8">{{group.pending}} {% if note_day > local_day %}scheduled{% else %}pending{% endif %}</span>{% endif %}</span>
 </summary>
 {% for item in group.items %}
-<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #eee8f4">
-<div style="flex:1 1 165px"><small>{{item.note.client|default:"General"}}</small></div>
+<div data-scope="{% if item.done %}done{% elif item.note.deadline_status == 'Overdue' %}late{% elif item.note.day > local_day or item.note.due_date > local_day %}upcoming{% else %}today{% endif %}" style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:16px 0;border-bottom:1px solid #eee8f4">
+<div style="flex:1 1 165px"><small>{{item.note.client|default:"General"}}</small><span class="pill {% if item.note.importance == 'High' %}Pending{% endif %}">{{item.note.importance}}</span></div>
 <div style="flex:2 1 210px;overflow-wrap:anywhere">{% if item.done %}<s style="color:#626880">{{item.line}}</s>{% else %}{{item.line}}{% endif %}
 {% include 'deadline.html' with note=item.note completed_task=item.done %}
 {% if item.note.day < note_day %}<small>Assigned {{item.note.day|date:"M j"}}</small>{% endif %}</div>

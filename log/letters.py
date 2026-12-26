@@ -150,6 +150,8 @@ def contents(person, profile, config, issued, purpose=None, leave=None):
     name=" ".join(filter(None,(profile.honorific,person.get_full_name().strip() or person.username)))
     if leave:
         period=leave.start.strftime("%B %d, %Y")
+        if leave.half_day:
+            period+=" (half day)"
         if leave.end!=leave.start:
             period+=" through "+leave.end.strftime("%B %d, %Y")
         return "Approved leave letter",[

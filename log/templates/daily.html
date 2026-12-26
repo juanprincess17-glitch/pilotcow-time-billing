@@ -5,23 +5,23 @@
 </div>
 <style>.daily25{display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:18px;align-items:start}.daily25 progress{margin:6px 0 12px;width:100%;accent-color:#8039a3;height:9px}.daily25 section{min-width:0}@media(max-width:980px){.daily25{grid-template-columns:1fr}}</style>
 <div class="daily25"><section class="flush">
-<div class="flex pad"><div><h2>Employee hours</h2><small>{{logged}} of {{daily_rows|length}} logged time · Running timers excluded</small></div>
+<div class="flex pad"><div><h2>Employee hours <span class="pill green">{{logged}} of {{daily_rows|length}} logged time</span></h2><small>Running timers excluded</small></div>
 {% if day != today %}<a class="outline" href="?page=Daily">Today</a>{% endif %}</div>
 {% for employee, rows, hours, billable, other in daily_rows %}
-<details {% if q.show == employee.pk|stringformat:"s" %}open{% endif %} style="border-top:1px solid #ece7f2">
-<summary class="pad" style="cursor:{% if rows %}pointer{% else %}default{% endif %};list-style:none">
-<div class="flex" style="flex-wrap:wrap;gap:8px">
-<div><strong>{{employee.get_full_name|default:employee.username}}</strong>
+{% if rows %}<details {% if q.show == employee.pk|stringformat:"s" %}open{% endif %}><summary class="person26">{% else %}<div class="person26 quiet26">{% endif %}
+<b class="face26">{{employee.first_name.0|default:employee.username.0}}{{employee.last_name.0}}</b>
+<div class="name26"><strong>{{employee.get_full_name|default:employee.username}}</strong>
 {% if rows %}<small>{{rows|length}} entr{{rows|length|pluralize:"y,ies"}} · {{billable}} billable · {{other}} non-billable</small>
 {% else %}<small>No time logged</small>{% endif %}</div>
-<strong>{{hours}} {% if rows %}<span aria-hidden="true">⌄</span>{% endif %}</strong>
-</div></summary>
-{% if rows %}{% include 'entries.html' with entries=rows %}{% endif %}
-</details>
+<div class="target26">{% if employee.target %}<small>{{employee.progress}}% of {{employee.target|floatformat:"-1"}}h</small><progress max="100" value="{{employee.progress}}"></progress>{% endif %}<small>{{employee.day_status}}</small></div>
+<strong class="time26"><small>Total hours</small>{{hours}}</strong>
+{% if rows %}<svg class="down26" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 9 7 7 7-7"/></svg></summary>{% include 'entries.html' with entries=rows %}</details>
+{% else %}<span style="width:18px"></span></div>{% endif %}
 {% empty %}<p class="pad">No employees yet.</p>{% endfor %}
 </section><section><h2>Day at a glance</h2>
 <p>{{logs|length}} entries · {{average}} per active employee</p>
 <div class="flex">Billable share <b>{{share}}%</b></div><progress max="100" value="{{share}}"></progress>
+<h3>Running timers · {{active_timers|length}}</h3>{% for t in active_timers %}<p><b>{{t.owner.get_full_name|default:t.owner.username}}</b><small>{{t.client}} · {{t.task}}</small></p>{% empty %}<p class="muted26">No active timers for this date.</p>{% endfor %}
 <h3>Client split</h3>{% for c,p,t in breakdown %}<div class="flex">{{c}}<b>{{t}} · {{p}}%</b></div><progress max="100" value="{{p}}"></progress>{% empty %}No hours yet.{% endfor %}</section></div>
 <section class="flush">
 <div class="flex pad"><h2>Time by client</h2><small>{{day|date:"D, M j"}}</small></div>

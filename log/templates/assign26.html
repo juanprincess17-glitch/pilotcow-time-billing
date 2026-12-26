@@ -1,0 +1,42 @@
+<section><h2>Assignment workflow</h2>
+<form method="post" id="assign26">{% csrf_token %}
+<div class="tabs26"><button type="button" data-step="1">1　Course</button><button type="button" data-step="2">2　Employees &amp; deadlines</button><button type="button" data-step="3">3　Review</button></div>
+<div id="step1">
+<label>Published training<select name="training" required><option value="">Choose training</option>{% for c in published %}<option value="{{c.pk}}" {% if c == course %}selected{% endif %}>{{c}}</option>{% endfor %}</select></label>
+<p>Published trainings automatically appear in your My Trainings. Assign a course to give employees access.</p></div>
+<div hidden id="step2">
+<label>Default deadline (optional)<input type="date" name="due"></label>
+<label><input type="checkbox" name="all"> All employees</label>
+{% for p in people %}<div class="stripe lr"><label class="wide"><input type="checkbox" name="person" value="{{p.pk}}"> {{p.get_full_name|default:p.username}}</label><small class="wide"></small><label>Individual deadline<input type="date" name="due_{{p.pk}}"></label></div>{% endfor %}
+<details><summary>Optional instructions</summary><div class="write"><textarea rows="6" name="instructions">{{post.instructions}}</textarea>{% include "training_editor.html" with caption="Instructions" %}</div></details>
+</div>
+<div id="step3" hidden><h3>Review assignment</h3><div id="confirm26"></div><p>Reassigning replaces the deadline and instructions but keeps progress. Individual deadlines override the default.</p></div>
+<p id="warning26" role="status"></p>
+<button type="button" id="next26" class="cta">Select employees →</button>
+<button class="cta" name="act" value="assign" id="send26" hidden>Assign training</button></form></section>
+{{previews|json_script:"previewData26"}}
+<script>
+(()=>{
+const f=document.getElementById('assign26'),data=JSON.parse(document.getElementById('previewData26').textContent),fields=f.elements,
+ people=[...f.querySelectorAll('[name=person]')],next=document.getElementById('next26'),warn=document.getElementById('warning26'),send=document.getElementById('send26');
+let current=1;
+fields.all.onchange=()=>people.forEach(x=>x.checked=fields.all.checked);
+for(const p of people)p.onchange=()=>fields.all.checked=people.every(x=>x.checked);
+function show(n){
+ warn.textContent='';
+ const training=fields.training,selected=people.filter(x=>x.checked);
+ if(n>1&&!training.value){warn.textContent='Choose a published training first.';return}
+ if(n===3&&!selected.length){warn.textContent='Select at least one employee.';return}
+ for(const p of people)p.closest('.stripe').querySelector('small').textContent=data[training.value]?.[p.value]||'';
+ if(n===3){
+ const result=document.getElementById('confirm26');result.textContent=training.selectedOptions[0].text;
+ for(const p of selected){const line=document.createElement('p');line.textContent=p.parentElement.textContent+' · '+data[training.value][p.value]+' · '+(fields['due_'+p.value].value||fields.due.value||'No due date');result.append(line)}
+ }
+ current=n;
+ for(const btn of f.querySelectorAll('[data-step]')){const active=Number(btn.dataset.step)===n;btn.setAttribute('aria-pressed',active);document.getElementById('step'+btn.dataset.step).hidden=!active}
+ next.hidden=n===3;send.hidden=n!==3;next.textContent=n===1?'Select employees →':'Review assignment →';
+}
+for(const btn of f.querySelectorAll('[data-step]'))btn.onclick=()=>show(Number(btn.dataset.step));
+next.onclick=()=>show(current+1);f.addEventListener('submit',e=>{if(current!==3){e.preventDefault();show(current+1)}});show(1);
+})();
+</script>

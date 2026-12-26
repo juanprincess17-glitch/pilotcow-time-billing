@@ -12,10 +12,10 @@ from django.contrib.auth.models import User
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
-from django.db.models import Q, Sum, Count
+from django.db.models import Q, Sum, Count, F
 from django.http import Http404, StreamingHttpResponse, HttpResponse
 from django.shortcuts import get_object_or_404 as get, redirect, render
-from .training_text import clean_document, plain, richtext
+from .training_text import PREFIX, clean_document, plain, richtext
 from PIL import Image, ImageOps
 from io import BytesIO
 from django.db.models import Prefetch
@@ -24,8 +24,8 @@ from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, 
 from .finance import cipher
 from .models import LessonVideo, VideoDone
 
-from . import projects, quizzes
-from .models import Submission
+from . import projects, quizzes, headers
+from .models import Submission, Quiz, Attempt
 
 ADMIN = {"Library":"Training Library","Assign":"Assign Training","Progress":"Employee Progress","Projects":"Project Submissions",
          "Viewing":"Video history","QuizResults":"Quiz results","Transcripts":"Transcripts","Categories":"Categories","Trainings":"My Trainings"}
@@ -40,8 +40,15 @@ def allowed_lessons(user):
         Q(restricted=False) | Q(pk__in=user.selected_lessons.values("pk")))
 
 
+def lesson_items(user):
+    attempts = Attempt.objects.filter(user=user).only("quiz_id","number","submitted","score").order_by("-number")
+    tests = Quiz.objects.defer("questions").prefetch_related(
+        Prefetch("attempt_set", queryset=attempts, to_attr="own"))
+    return allowed_lessons(user).prefetch_related(Prefetch("quiz", queryset=tests, to_attr="assessment"))
+
+
 def lesson_prefetch(user, path="lessons"):
-    return Prefetch(path,queryset=allowed_lessons(user),to_attr="accessible_lessons")
+    return Prefetch(path,queryset=lesson_items(user),to_attr="accessible_lessons")
 
 
 @transaction.atomic
@@ -57,18 +64,32 @@ def arrange_courses(ids):
 
 def pending(user):
     done = LessonDone.objects.filter(user=user).values("lesson_id")
-    courses = allowed_lessons(user).exclude(optional=True).exclude(pk__in=done).values("training_id")
+    passed = Attempt.objects.filter(user=user, submitted__isnull=False,
+                                    score__gte=F("quiz__passing")).values("quiz_id")
+    courses = allowed_lessons(user).filter(optional=False).filter(
+        ~Q(pk__in=done) | (Q(quiz__isnull=False) & ~Q(quiz__pk__in=passed))
+    ).values("training_id")
     return Enrollment.objects.filter(user=user, training__status="Published",
         training_id__in=courses).select_related("training").order_by("due","id")
 
 
 def youtube(url):
-    parsed = urlsplit(url)
-    host = parsed.hostname or ""
-    if host == "youtu.be":
-        code = parsed.path.strip("/")
-    elif host in ("youtube.com","www.youtube.com","m.youtube.com","www.youtube-nocookie.com"):
-        code = parse_qs(parsed.query).get("v",[""])[0] or parsed.path.split("/")[-1]
+    url = url.strip()
+    try:
+        parsed = urlsplit(url if "://" in url else "https://"+url.lstrip("/"))
+        host = parsed.hostname or ""
+    except ValueError:
+        return ""
+    if parsed.scheme not in ("http","https") or parsed.username:
+        return ""
+    parts = parsed.path.strip("/").split("/")
+    if host in ("youtu.be","www.youtu.be"):
+        code = parts[0]
+    elif host in ("youtube.com","www.youtube.com","m.youtube.com","music.youtube.com",
+                  "youtube-nocookie.com","www.youtube-nocookie.com"):
+        code = parse_qs(parsed.query).get("v",[""])[0]
+        if len(parts)==2 and parts[0] in ("shorts","embed","live","v"):
+            code = parts[1]
     else:
         return ""
     return code if re.fullmatch(r"[\w-]{11}",code,re.ASCII) else ""
@@ -101,6 +122,21 @@ class CourseForm(forms.ModelForm):
     artwork=forms.FileField(required=False)
     remove_cover=forms.BooleanField(required=False)
 
+    gradient = forms.ChoiceField(required=False, choices=[("", "Automatic"), *headers.GRADIENTS.items()])
+    logo_ids = forms.MultipleChoiceField(required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.icons = headers.library()
+        self.fields["logo_ids"].choices = [(k, icon["name"]) for k,icon in self.icons.items()]
+        self.initial.update(gradient=self.instance.gradient, logo_ids=self.instance.logos)
+
+    def clean_logo_ids(self):
+        keys = list(dict.fromkeys(self.cleaned_data["logo_ids"]))
+        if len(keys)>4:
+            raise ValidationError("Choose up to four logos.")
+        return keys
+
     def clean_artwork(self):
         file=self.cleaned_data.get("artwork")
         if not file:
@@ -119,6 +155,9 @@ class CourseForm(forms.ModelForm):
             raise ValidationError("Choose a PNG, JPEG or WebP up to 20 megapixels.")
 
     def save(self,commit=True):
+        if "gradient" in self.data or "logo_ids" in self.data:
+            self.instance.gradient = self.cleaned_data["gradient"]
+            self.instance.logos = self.cleaned_data["logo_ids"]
         if self.cleaned_data.get("artwork"):
             self.instance.cover=self.cleaned_data["artwork"]
         elif self.cleaned_data.get("remove_cover"):
@@ -390,12 +429,31 @@ def serve(request,asset):
 
 
 def summary(course, user, done):
-    lessons = list(course.accessible_lessons) if hasattr(course,"accessible_lessons") else list(allowed_lessons(user).filter(training=course))
+    lessons = list(course.accessible_lessons) if hasattr(course,"accessible_lessons") else list(lesson_items(user).filter(training=course))
     partial=locked=False
     videos=checked=0
     waiting=set(Submission.objects.filter(user=user,lesson__training=course).values_list("lesson_id",flat=True)) if any(l.kind=="Project" for l in lessons) else set()
     for item in lessons:
         item.locked=locked
+        item.quiz_passed = None
+        item.quiz_pending = False
+        if item.assessment:
+            attempts = item.assessment.own
+            item.quiz_passed = next((a.submitted for a in attempts if a.submitted and
+                                     a.score is not None and a.score >= item.assessment.passing), None)
+            item.quiz_pending = not item.quiz_passed
+            if item.quiz_passed:
+                item.quiz_state = "Passed ✓"
+            elif not attempts:
+                item.quiz_state = "Not started"
+            elif not attempts[0].submitted:
+                item.quiz_state = "In progress"
+            elif len(attempts) >= quizzes.LIMIT:
+                item.quiz_state = "Not passed · No attempts left"
+            else:
+                item.quiz_state = f"Not passed · {quizzes.LIMIT-len(attempts)} left"
+            if attempts and not item.optional:
+                partial = True
         if item.pk in waiting and not item.optional:
             partial=True
         if item.kind in ("YouTube","MP4","ClickUp"):
@@ -415,14 +473,27 @@ def summary(course, user, done):
         item.percent = 100 if item.finished else min(99, round(100 * item.credit))
     required=[i for i in lessons if not i.optional]
     finished = [i.finished for i in required if i.finished]
-    complete = len(finished)==len(required) and bool(required)
+    passed = [i.quiz_passed for i in required if i.quiz_passed]
+    finished.extend(passed)
+    total = len(required) + sum(bool(i.assessment) for i in required)
+    credit = sum(i.credit for i in required) + len(passed)
+    complete = len(finished)==total and bool(total)
     project_count=sum(i.kind=="Project" for i in lessons)
-    return dict(course=course, projects=project_count, lesson_count=len(lessons)-project_count, lessons=lessons, count=len(finished), total=len(required), videos=videos, checked=checked,
-                percent=100 if complete else min(99, round(100 * sum(i.credit for i in required) / max(len(required),1))),
+    return dict(course=course, projects=project_count, lesson_count=len(lessons)-project_count, lessons=lessons, count=len(finished), total=total, credit=credit, quizzes=sum(bool(i.assessment) for i in lessons), videos=videos, checked=checked,
+                percent=100 if complete else min(99, round(100 * credit / max(total,1))),
                 seconds=sum(i.duration_seconds for i in lessons) if all(i.duration_seconds for i in lessons) else None,
-                next=next((i for i in required if not i.finished and not i.locked and (i.pk not in waiting or i.gate)),None) or next((i for i in required if not i.finished and not i.locked),None),
+                next=next((i for i in required if (not i.finished or i.quiz_pending) and not i.locked and (i.pk not in waiting or i.gate)),None) or next((i for i in required if not i.finished and not i.locked),None),
                 state="Completed" if complete else "In progress" if finished or partial else "Not started",
                 completed=max(finished).astimezone(MANILA) if complete else None)
+
+
+def change_due(entry, value, actor):
+    if entry.due!=value:
+        entry.deadline_history.append(dict(before=str(entry.due or "No due date"),
+            after=str(value or "No due date"), actor=actor.get_full_name() or actor.username,
+            stamp=datetime.now(MANILA).strftime("%b %d, %Y %H:%M")))
+        entry.due=value
+        entry.save(update_fields=["due","deadline_history"])
 
 
 def screen(r,page,nav,admin_groups):
@@ -440,6 +511,10 @@ def screen(r,page,nav,admin_groups):
     page_title = ADMIN[page]
     if not staff and page!="Trainings":
         raise PermissionDenied
+    if "software_logo" in q:
+        return headers.logo_image(q["software_logo"])
+    if staff and page=="Library" and post is not None and "add_logo" in q:
+        return headers.upload(r)
     people = User.objects.filter(is_active=True,is_staff=False).order_by("first_name","username")
     categories = TrainingCategory.objects.all()
     courses = Training.objects.select_related("category").prefetch_related(lesson_prefetch(user))
@@ -501,8 +576,9 @@ def screen(r,page,nav,admin_groups):
     if page in ("Assign","Progress") and action=="deadline":
         assignment=get(Enrollment,pk=post.get("assignment"),user__is_staff=False)
         try:
-            assignment.due=forms.DateField(required=False).clean(post.get("due"))
-            assignment.save(update_fields=["due"])
+            value=forms.DateField(required=False).clean(post.get("due"))
+            with transaction.atomic():
+                change_due(get(Enrollment.objects.select_for_update(),pk=assignment.pk),value,user)
             messages.success(r,"Deadline updated for "+str(assignment.user))
         except ValidationError:
             messages.error(r,"Enter a valid deadline or leave it empty.")
@@ -633,7 +709,8 @@ def screen(r,page,nav,admin_groups):
             return redirect(edit)
         if course and (lesson or "add" in q):
             project_mode = lesson.kind=="Project" if lesson else "project" in q
-            form = LessonForm(post,instance=lesson or (Lesson(kind="Project") if project_mode else None))
+            initial_kind = q.get("type") if q.get("type") in ("Reading","YouTube","Series","MP4") else "Reading"
+            form = LessonForm(post,instance=lesson or Lesson(kind="Project" if project_mode else initial_kind))
             shared_files=lesson.files.filter(submission=None) if lesson else []
             is_series = form["kind"].value()=="Series"
             clipset = VideoForms(post if is_series else None, r.FILES if is_series and post is not None else None,
@@ -670,7 +747,10 @@ def screen(r,page,nav,admin_groups):
                 obj = form.save()
                 messages.success(r, "Training overview saved. Lesson text is saved separately.")
                 return redirect(library+f"&course={obj.pk}"+("&add=1" if "add" in post else ""))
+            rich_overview = (form["description"].value() or "").startswith(PREFIX)
             initial_html = richtext(form["description"].value() or "")
+            auto_tone = list(headers.GRADIENTS)[((form.instance.pk or 1)-1)%len(headers.GRADIENTS)]
+            icon_map = {str(c.pk):c.icon for c in form.fields["category"].queryset}
             mode="editor"
     if page in ("Assign","Progress") and action=="unassign":
         if not staff or not re.fullmatch(r"[0-9]{1,18}", post.get("assignment","")):
@@ -684,6 +764,17 @@ def screen(r,page,nav,admin_groups):
         messages.success(r, f"Removed {title} from {name}’s trainings. Saved progress was kept.")
         return redirect(f"/?page={page}" + (f"&course={course.pk}" if course else ""))
     if page=="Assign":
+        from .templatetags.training_time import video_time
+        previews={}
+        for training in published.prefetch_related("lessons__audience","lessons__quiz"):
+            pool=[(l,{p.pk for p in l.audience.all()}) for l in training.lessons.all()]
+            previews[training.pk]={}
+            for member in people:
+                items=[l for l,allowed in pool if not l.restricted or member.pk in allowed]
+                lessons_n=sum(l.kind!="Project" for l in items)
+                quizzes_n=sum(hasattr(l,"quiz") for l in items)
+                runtime=video_time(sum(l.duration_seconds for l in items)) if all(l.duration_seconds for l in items) else "Time varies"
+                previews[training.pk][member.pk]=f"{lessons_n} lessons · {len(items)-lessons_n} projects · {quizzes_n} quizzes · {runtime}" if items else "No accessible items"
         existing = Enrollment.objects.filter(user__is_staff=False).select_related(
             "training","user").defer("training__cover","training__description","instructions").order_by(
             "training__title","user__first_name","user__username")
@@ -692,14 +783,16 @@ def screen(r,page,nav,admin_groups):
             recipients = people if post.get("all") else people.filter(pk__in=post.getlist("person"))
             try:
                 due = forms.DateField(required=False).clean(post.get("due"))
+                deadlines={p.pk:forms.DateField(required=False).clean(post.get(f"due_{p.pk}")) or due for p in recipients}
             except ValidationError:
                 messages.error(r,"Choose a valid deadline.")
                 return redirect(f"/?page=Assign&course={selected.pk}")
             if recipients.exists():
                 with transaction.atomic():
                     for person in recipients:
-                        Enrollment.objects.update_or_create(user=person,training=selected,
-                            defaults=dict(due=due,instructions=clean_document(post.get("instructions",""))))
+                        assigned,_ = Enrollment.objects.update_or_create(user=person,training=selected,
+                            defaults=dict(instructions=clean_document(post.get("instructions",""))))
+                        change_due(assigned,deadlines[person.pk],user)
                 messages.success(r,"Training assigned. Existing lesson progress was kept.")
                 return redirect("/?page=Progress")
             messages.error(r,"Select at least one employee.")
@@ -718,13 +811,22 @@ def screen(r,page,nav,admin_groups):
                 info = summary(entry.training, person, done)
                 if not info["lessons"]:
                     continue
+                unfinished=[l for l in info["lessons"] if not l.optional and not l.finished]
+                info["estimate"]=sum(round((1-l.credit)*l.duration_seconds) for l in unfinished) if all(l.duration_seconds for l in unfinished) else None
+                info["overdue"]=not info["completed"] and entry.due and entry.due<today
                 rows.append((entry,info))
                 total += 1
                 complete += bool(info["completed"])
                 started += info["state"]=="In progress"
             if rows:
                 n = sum(bool(i["completed"]) for e,i in rows)
-                groups.append((person,rows,n,int(100*n/len(rows))))
+                person.overdue_count=sum(bool(i["overdue"]) for e,i in rows)
+                person.required_items=sum(i["total"] for _,i in rows)
+                person.finished_items=sum(i["count"] for _,i in rows)
+                credits=sum(i["credit"] for _,i in rows)
+                pct=100 if person.required_items and person.required_items==person.finished_items else min(
+                    99,round(100*credits/max(person.required_items,1)))
+                groups.append((person,rows,n,pct))
         remaining = total-complete-started
     if page in ("Library","Trainings"):
         done = {(user.pk,i.lesson_id):i.finished for i in LessonDone.objects.filter(user=user)}
@@ -742,6 +844,9 @@ def screen(r,page,nav,admin_groups):
                     quiz=quizzes.Quiz.objects.filter(lesson=lesson).first()
                     if quiz:
                         state=quizzes.status(user,quiz)
+                    index=info["lessons"].index(lesson)
+                    previous_item=info["lessons"][index-1] if index else None
+                    next_item=info["lessons"][index+1] if index+1<len(info["lessons"]) else None
                     content = richtext(lesson.content)
                     links = list(resources(lesson.links))
                     video_id = youtube(lesson.url) if lesson.kind=="YouTube" else ""
@@ -762,6 +867,7 @@ def screen(r,page,nav,admin_groups):
             listing = courses if page=="Library" else visible
             if page=="Library" and not arranging and q.get("status"):
                 listing = listing.filter(status=q["status"])
+            icons = headers.library()
             progress_rows = []
             cards=[]
             category_counts={}
@@ -773,6 +879,8 @@ def screen(r,page,nav,admin_groups):
             listing = listing.annotate(employee_count=Count("enrollments",filter=Q(enrollments__user__is_staff=False)))
             for item in listing.order_by("rank","id"):
                 row = summary(item,user,done)
+                row.update(gradient=headers.tone(item), blurb=plain(item.description),
+                           icons=[icons[k] for k in item.logos if k in icons])
                 if page=="Trainings":
                     progress_rows.append(row)
                 if search and search not in item.title.casefold() and not any(search in i.title.casefold() for i in row["lessons"]):
@@ -801,7 +909,8 @@ def screen(r,page,nav,admin_groups):
                 not_started = total_courses - finished_courses - in_progress
                 lesson_total = sum(row["total"] for row in progress_rows)
                 lesson_done = sum(row["count"] for row in progress_rows)
-                credit = sum(l.credit for row in progress_rows for l in row["lessons"] if not l.optional)
+                credit = sum(row["credit"] for row in progress_rows)
+                has_quizzes = any(row["quizzes"] for row in progress_rows)
                 overall = 100 if lesson_total and lesson_done == lesson_total else min(
                     99,round(100 * credit / max(lesson_total,1)))
                 buckets=[[],[],[],[]]

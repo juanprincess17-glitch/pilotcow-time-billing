@@ -134,6 +134,15 @@ def activity(request):
             if lesson.pk in done and start <= done[lesson.pk] <= end:
                 details.append((done[lesson.pk], "Lesson", lesson.title))
         total = len(details)
+        # A course ends on the last required lesson or quiz pass, whichever is later.
+        from .models import Quiz, Attempt
+        for lesson_id in Quiz.objects.filter(lesson_id__in=lookup).values_list("lesson_id", flat=True):
+            parent = lookup[lesson_id]
+            if not parent.optional:
+                courses[parent.training_id].append(("quiz", lesson_id))
+        for pk, stamp in Attempt.objects.filter(user=user, quiz__lesson_id__in=lookup,
+                submitted__isnull=False, score__gte=F("quiz__passing")).values_list("quiz__lesson_id", "submitted"):
+            done[("quiz", pk)] = stamp.astimezone(MANILA).date()
         completed = 0
         for ids in courses.values():
             if all(pk in done for pk in ids):

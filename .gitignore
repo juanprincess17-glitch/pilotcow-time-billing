@@ -1,0 +1,7 @@
+.venv/
+*.sqlite3*
+__pycache__/
+.secret
+collected/
+.sheet-preview.json
+.private-backups/

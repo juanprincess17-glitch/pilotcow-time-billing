@@ -69,6 +69,9 @@ class Client(m.Model):
 
 
 class Sheet(m.Model):
+    pay_details = m.JSONField(default=dict, blank=True)
+    payslip = m.ForeignKey("StaffDocument",null=True,on_delete=m.SET_NULL,related_name="+")
+
     expected_salary = m.DateField(null=True, blank=True)
     paid_at = m.DateTimeField(null=True)
     paid_summary = m.JSONField(default=dict)
@@ -130,6 +133,14 @@ class InvoiceSequence(m.Model):
 
 
 class Invoice(m.Model):
+    due_date = m.DateField(null=True,blank=True)
+    sent_at = m.DateTimeField(null=True,blank=True)
+
+    @property
+    def overdue(self):
+        from .business import localday
+        return self.number and not self.paid_at and self.due_date and self.due_date<localday() and self.balance>0
+
     previous_number = m.CharField(max_length=30, blank=True, default="")
     reference = m.CharField(max_length=30, unique=True, null=True)
 
@@ -310,6 +321,7 @@ class RunningTimer(m.Model):
 
 
 class Priority(m.Model):
+    importance = m.CharField(max_length=8,default="Normal")
     series_key = m.CharField(max_length=36,blank=True,default="")
     notified_at = m.DateTimeField(null=True, default=notice_time.now)
     due_date = m.DateField(null=True, blank=True)
@@ -381,6 +393,8 @@ class WorksheetRequest(m.Model):
 
 
 class BankAccount(m.Model):
+    statement_balance = m.DecimalField(max_digits=16,decimal_places=2,null=True,blank=True)
+    balance_date = m.DateField(null=True,blank=True)
     name = m.CharField(max_length=100, unique=True)
     provider = m.CharField(max_length=80)
     currency = m.CharField(max_length=3, choices=CURRENCIES, default="PHP")
@@ -392,6 +406,7 @@ class BankAccount(m.Model):
 
 
 class Subscription(m.Model):
+    owner_name = m.CharField(max_length=90,blank=True)
     vendor = m.CharField(max_length=120)
     currency = m.CharField(max_length=3, choices=CURRENCIES, default="USD")
     amount = m.DecimalField(max_digits=16, decimal_places=4)
@@ -405,6 +420,7 @@ class Subscription(m.Model):
 
 
 class CashEntry(m.Model):
+    reimbursable = m.BooleanField(default=False)
     vat_mode = m.CharField(max_length=10, blank=True, choices=[
         ("","Not recorded"),("none","No VAT"),("included","VAT inclusive"),
         ("excluded","VAT exclusive")])
@@ -534,7 +550,15 @@ class TrainingCategory(m.Model):
         ordering = ["name"]
 
 
+class SoftwareLogo(m.Model):
+    name=m.CharField(max_length=55,unique=True)
+    image=m.BinaryField()
+
+
 class Training(m.Model):
+    gradient=m.CharField(max_length=20,blank=True)
+    logos=m.JSONField(default=list,blank=True)
+
     rank = m.PositiveIntegerField(default=2147483647)
     cover = m.BinaryField(blank=True,default=bytes)
 
@@ -604,6 +628,7 @@ class LessonFile(m.Model):
 
 
 class Enrollment(m.Model):
+    deadline_history = m.JSONField(default=list,blank=True)
     notified_at = m.DateTimeField(null=True, default=notice_time.now)
     training = m.ForeignKey(Training, on_delete=m.CASCADE, related_name="enrollments")
     user = m.ForeignKey(User, on_delete=m.CASCADE)
@@ -732,6 +757,9 @@ class StaffDocument(m.Model):
 
 
 class LeaveRequest(m.Model):
+    half_day = m.BooleanField(default=False)
+    attachment = m.BinaryField(null=True)
+    attachment_name = m.CharField(max_length=150,blank=True)
     letter = m.OneToOneField(StaffDocument,null=True,on_delete=m.PROTECT)
     employee=m.ForeignKey(User,on_delete=m.PROTECT)
     start=m.DateField()

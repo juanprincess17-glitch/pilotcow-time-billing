@@ -126,4 +126,6 @@ def quick(request):
     if running:
         return JsonResponse(dict(id=running.pk,client=str(running.client),task=running.task,
             elapsed=max(0,int((timezone.now()-running.started).total_seconds()))))
-    return JsonResponse(dict(clients=list(clients.order_by("name").values_list("pk","name","method"))))
+    recent = Entry.objects.filter(sheet__owner=user,client__in=clients).order_by("-pk").values_list("client_id","task","link")[:40]
+    return JsonResponse(dict(clients=list(clients.order_by("name").values_list("pk","name","method")),
+                             recent=list(dict.fromkeys(recent))))

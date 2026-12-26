@@ -1,13 +1,16 @@
 <div class="pay">{% if not s.owner.is_staff %}<p><a href="?page=Employees&person={{s.owner_id}}&month={{month}}&bank&from_sheet=1">Bank details →</a></p>{% endif %}<div class="flex"><h3>Billable · {{s.pay.hours}}</h3><b>PHP {{s.pay.total}}</b></div>
 <p class="flex">{% if s.pay.monthly %}Monthly fee · up to {{s.pay.monthly_hours|default:40}}h{% else %}Standard · {{s.pay.regular}} × PHP {{s.pay.rate}}/h{% endif %} <b>PHP {{s.pay.base}}</b></p>
 <p class="flex">Overtime · {{s.pay.extra}} × PHP {{s.pay.extra_rate}}/h <b>PHP {{s.pay.bonus}}</b></p>
+{% if s.pay.additions or s.pay.deductions %}<p class="flex">Additions <b>PHP {{s.pay.additions|floatformat:2}}</b></p><p class="flex">Deductions <b>PHP {{s.pay.deductions|floatformat:2}}</b></p><p class="flex">Net pay <b>PHP {{s.pay.total}}</b></p>{% endif %}
+{% if s.payslip_id %}<a href="?page=Documents&doc={{s.payslip_id}}&preview" target="_blank" rel="noopener">Preview payslip</a>{% endif %}
 {% if not s.pay.ready %}<a href="?page=Employees&person={{s.owner_id}}&month={{month}}#employee">Set PHP rates in Employees →</a>{% elif s.status == 'Approved' %}
+{% if not s.paid_at %}<p><a class="outline" href="?page=Documents&pay_for={{s.owner_id}}&month={{s.month}}#issue26">Edit additions &amp; deductions</a></p><small>Mark paid finalizes net pay and issues the monthly payslip.</small>{% endif %}
 <form method="post" class="flex">{% csrf_token %}<input type="hidden" name="action" value="pay_sheet"><input type="hidden" name="id" value="{{s.pk}}"><input type="hidden" name="amount" value="{{s.pay.total}}">
 {% if s.paid_at %}Paid {{s.paid_at|date:"M j, Y"}}<button class="outline" name="state" value="pending">Mark pending</button>{% else %}Approved · Payment pending{% if finance_access %}<label><input type="checkbox" name="record_details"> Add bank details &amp; fees</label>{% endif %}<button name="state" value="paid">Mark paid</button>{% endif %}</form>{% else %}<small>Estimated pay until approval</small>{% endif %}
 {% if s.status == "Approved" and not s.paid_at %}
 <form method="post" id="salary-{{s.pk}}" class="flex" style="flex-wrap:wrap;align-items:end;margin-top:16px;border-top:1px solid #e4dcef;padding-top:14px">
 {% csrf_token %}<input type="hidden" name="id" value="{{s.pk}}">
-<label>Expected salary arrival (optional)<input type="date" name="expected_salary" value="{{s.expected_salary|date:'Y-m-d'}}"></label>
+<label>Expected salary arrival (override)<input type="date" name="expected_salary" value="{{s.expected_salary|date:'Y-m-d'}}"></label>
 <button name="action" value="salary_date">Save date</button>
 </form>
 <small>Shown on the employee’s dashboard. Clear the field and save to remove the date.</small>

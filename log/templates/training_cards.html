@@ -18,8 +18,8 @@
 </style>
 <div class="my22">
 <div class="ring" style="--pct:{{overall}}%"><b>{{overall}}%</b></div>
-<div class="headline"><strong>Overall lesson progress</strong>
-<small>{{lesson_done}} of {{lesson_total}} lessons complete · {{total_courses}} training{{total_courses|pluralize}}</small>
+<div class="headline"><strong>Overall {% if has_quizzes %}training{% else %}lesson{% endif %} progress</strong>
+<small>{{lesson_done}} of {{lesson_total}} {% if has_quizzes %}required items{% else %}lessons{% endif %} complete · {{total_courses}} training{{total_courses|pluralize}}</small>
 <small>Includes partial credit for completed videos.</small></div>
 <nav aria-label="Training status">
 <a href="{{mine}}&status=Not%20started" {% if q.status == 'Not started' %}aria-current="page"{% endif %}><b>{{not_started}}</b>Not started</a>

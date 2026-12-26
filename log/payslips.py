@@ -24,8 +24,26 @@ DEDUCTIONS = (
     ("tax", "Tax"),
     ("others", "Others"),
 )
-EARNINGS = (("base", "Basic Salary"), ("allowance", "Misc. Allowance"), ("bonus", "Overtime Pay"))
-EXTRAS = (("allowance", "Misc. Allowance"),) + DEDUCTIONS
+EARNINGS = (("base", "Basic Salary"), ("allowance", "Misc. Allowance"), ("bonus", "Overtime Pay"),
+            ("extra_pay", "Extra Pay"), ("incentive", "Bonuses"))
+ADDITIONS = (EARNINGS[1], EARNINGS[3], EARNINGS[4])
+EXTRAS = ADDITIONS + DEDUCTIONS
+DETAIL_KEYS = [k for k,_ in EXTRAS] + ["department","payment_method","pay_days"]
+
+
+def payday(month):
+    start=date.fromisoformat(month+"-01")
+    return date(start.year+int(start.month==12),start.month%12+1,8)
+
+
+def adjusted(pay, details):
+    basic=Decimal(pay["base"])+Decimal(pay["bonus"])
+    additions=sum(Decimal(details.get(k) or "0") for k,_ in ADDITIONS)
+    deductions=sum(Decimal(details.get(k) or "0") for k,_ in DEDUCTIONS)
+    gross=basic+additions
+    return dict(pay,subtotal=str(basic),gross=str(gross),additions=str(additions),
+                deductions=str(deductions),total=str(gross-deductions))
+
 METHODS = ("Bank transfer", "Wise", "GCash", "Cash", "Check", "Other")
 CENT = Decimal("0.01")
 
@@ -39,10 +57,12 @@ def amount(value, label):
 
 
 def snapshot(employee, profile, sheet, pay, data):
+    if sheet.paid_at and "subtotal" in pay:
+        data=sheet.pay_details
     amounts = {name: amount(data.get(name) or "0", label) for name, label in EXTRAS}
     amounts["base"] = amount(pay.get("base"), "Basic Salary")
     amounts["bonus"] = amount(pay.get("bonus"), "Overtime Pay")
-    if amounts["base"] + amounts["bonus"] != amount(pay["total"], "Worksheet total"):
+    if amounts["base"] + amounts["bonus"] != amount(pay.get("subtotal",pay["total"]), "Worksheet total"):
         raise ValueError("The payroll breakdown does not match the worksheet total. Review pay before issuing.")
     gross = sum(amounts[k] for k, _ in EARNINGS)
     deductions = sum(amounts[k] for k, _ in DEDUCTIONS)
@@ -51,9 +71,9 @@ def snapshot(employee, profile, sheet, pay, data):
     start = date.fromisoformat(sheet.month + "-01")
     last = start.replace(day=calendar.monthrange(start.year, start.month)[1])
     worked = sheet.entry_set.filter(minutes__gt=0).order_by().values("date").distinct().count()
-    leave_days = sum((min(b,last)-max(a,start)).days+1 for a,b in
+    leave_days = sum(0.5 if half else (min(b,last)-max(a,start)).days+1 for a,b,half in
         LeaveRequest.objects.filter(employee=employee,status="Approved",start__lte=last,end__gte=start)
-        .values_list("start","end"))
+        .values_list("start","end","half_day"))
     method = data.get("payment_method","")
     if method and method not in METHODS:
         raise ValueError("Select a payment method.")
@@ -68,7 +88,7 @@ def snapshot(employee, profile, sheet, pay, data):
         position=profile.official_position or profile.title or "—",
         department=data.get("department","").strip()[:60] or "—",
         joined=profile.employment_start.strftime("%b %d, %Y") if profile.employment_start else "—",
-        period=sheet.period, issued=letters.today().strftime("%b %d, %Y"), month=sheet.month,
+        payday=payday(sheet.month).strftime("%B %d, %Y"),period=sheet.period, issued=letters.today().strftime("%b %d, %Y"), month=sheet.month,
         hours=pay.get("hours") or "—", extra=pay.get("extra") or "", days=days or "—",
         worked=worked, leave_days=leave_days, method=method or "—",
         amounts={k: str(v) for k,v in amounts.items()}, gross=str(gross), deductions=str(deductions),
@@ -82,7 +102,7 @@ def cash(value):
 
 
 def summary(slip):
-    lines = [slip["period"]+" · "+slip["employee"], slip["position"]+" · "+slip["hours"]+" billable"]
+    lines = [("Payment date · "+slip["payday"]) if slip.get("payday") else "",slip["period"]+" · "+slip["employee"], slip["position"]+" · "+slip["hours"]+" billable"]
     for rows,label,key in ((EARNINGS,"Total earnings","gross"),(DEDUCTIONS,"Total deductions","deductions")):
         lines.extend(f"{title} · PHP {slip['amounts'][k]}" for k,title in rows)
         lines.append(f"{label} · PHP {slip[key]}")
@@ -152,6 +172,8 @@ def render(s, *, preview=False, acknowledged=None):
         text(x+11,456,label,10,True,white,128)
         text(x+253,456,"Amount (PHP)",8.5,True,white,104,"right")
         for n,(k,title) in enumerate(rows):
+            if k not in s["amounts"]:
+                continue
             y=426-26*n
             text(x+11,y,title,9.4,False,plum,131)
             text(x+253,y,cash(s["amounts"][k]),9.4,False,plum,104,"right")
@@ -162,6 +184,9 @@ def render(s, *, preview=False, acknowledged=None):
     box(36,210,540,53,purple,8)
     text(52,232,"NET PAY",12,True,white,160)
     text(558,229,"PHP "+cash(s["net"]),18,True,white,318,"right")
+    if s.get("payday"):
+        text(46,163,"PAYMENT DATE",8.5,True,gray)
+        text(46,145,s["payday"],12,True,purple)
     if s["ink"]:
         c.drawImage(ImageReader(BytesIO(base64.b64decode(s["ink"]))),375,128,158,63,
                     preserveAspectRatio=True,mask="auto")
@@ -170,7 +195,7 @@ def render(s, *, preview=False, acknowledged=None):
     text(454,92,s["designation"],9,False,gray,222,"center")
     text(454,76,"CEO SIGNATURE",8,True,purple,222,"center")
     if acknowledged:
-        text(45,138,acknowledged[0],10,True,plum,241)
+        text(45,126,acknowledged[0],10,True,plum,241)
         rule(123,45,235)
         text(45,107,"Employee acknowledgment",9,True,purple)
         text(45,92,acknowledged[1],8,False,gray)

@@ -160,6 +160,12 @@ class ChartForm(forms.ModelForm):
 
 
 class BankForm(forms.ModelForm):
+    def clean(self):
+        data=super().clean()
+        if (data.get("statement_balance") is None) != (data.get("balance_date") is None):
+            raise forms.ValidationError("Provide both a statement balance and its date, or leave both blank.")
+        return data
+
     def clean_last_four(self):
         digits=self.cleaned_data["last_four"]
         if digits and (len(digits)!=4 or not digits.isdigit()):
@@ -168,14 +174,15 @@ class BankForm(forms.ModelForm):
 
     class Meta:
         model = BankAccount
-        fields = ["provider","name","currency","last_four","archived"]
+        fields = ["provider","name","currency","last_four","statement_balance","balance_date","archived"]
+        widgets = {"balance_date":forms.DateInput(attrs={"type":"date"})}
         labels = {"name":"Account nickname","provider":"Bank or wallet","last_four":"Last four digits only"}
 
 
 class PlanForm(forms.ModelForm):
     class Meta:
         model = Subscription
-        fields = ["vendor","account","currency","amount","frequency","starts","state"]
+        fields = ["vendor","owner_name","account","currency","amount","frequency","starts","state"]
         widgets = {"starts":forms.DateInput(attrs={"type":"date"})}
         labels = {"starts":"First renewal","amount":"Usual charge"}
 
@@ -279,7 +286,7 @@ class PaymentForm(forms.ModelForm):
     class Meta:
         model = CashEntry
         fields = ["kind","day","title","category","account","destination",
-                  "currency","amount","php","fee","notes",*VAT_FIELDS]
+                  "currency","amount","php","fee","reimbursable","notes",*VAT_FIELDS]
         widgets = {"day":forms.DateInput(attrs={"type":"date"}),
                    "notes":forms.Textarea(attrs={"rows":2})}
         labels = {"vat_mode":"VAT treatment","vat_override":"Exact VAT in invoice currency (optional)",
@@ -295,6 +302,8 @@ class PaymentForm(forms.ModelForm):
             (item.name,f"{item.code} · {item.name}") for item in options])
         self.initial["revision"] = row.revision
         self.fields["kind"].disabled=True
+        if row.kind!="Expense" or row.payroll_id:
+            self.fields.pop("reimbursable")
         if row.kind!="Transfer":
             self.fields.pop("destination")
         else:
@@ -641,7 +650,14 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         return render(r,"business.html",locals())
 
     if page=="Accounts":
-        chart=ChartAccount.objects.all()
+        chart=ChartAccount.objects.order_by("kind","code")
+        account_form=ChartForm()
+        by_category=defaultdict(list)
+        for movement in CashEntry.objects.filter(void=False).order_by("-day","-pk"):
+            by_category[(movement.kind,movement.category)].append(movement)
+        for a in chart:
+            a.history=by_category[(a.kind,a.name)]
+            a.posted_total=sum((m.php for m in a.history if m.php is not None),Decimal(0))
         return render(r,"business.html",locals())
     periods=int(q.get("range","6")) if q.get("range") in ("3","6","12") else 6
     start=month_shift(first,1-periods)
@@ -694,10 +710,32 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     upcoming.sort(key=lambda pair:pair[0])
     if page in ("Finance","Expenses"):
         ap=payables(upcoming,first,today)
+    if page=="Renewals":
+        equivalents=defaultdict(Decimal)
+        horizon=today+timedelta(days=29)
+        next_30=[]
+        for plan in Subscription.objects.filter(state="Active",starts__lte=horizon):
+            for renewal in occurrences(plan,horizon):
+                if today<=renewal<=horizon and (plan.pk,renewal) not in posted:
+                    next_30.append((renewal,plan))
+        next_30.sort(key=lambda pair:pair[0])
+        for plan in plans:
+            if plan.state=="Active":
+                equivalents[plan.currency]+=plan.amount/plan.frequency
+                after=max(plan.starts,first)
+                plan.next_due=next((d for d in occurrences(plan,month_shift(after,24))
+                                    if d>=first and (plan.pk,d) not in posted),None)
+        commitments=[(currency,cost,cost*12) for currency,cost in sorted(equivalents.items())]
+    if page=="Banks":
+        for bank in accounts:
+            bank.transactions=[e for e in rows if bank.pk in (e.account_id,e.destination_id)]
+        rows=[e for e in rows if e.kind=="Transfer"]
     if page=="Expenses":
         fees=[(e,e.bank_fee+sum(e.fee_parts.values())) for e in rows
               if e.kind!="Expense" and (e.bank_fee or e.commission)]
         rows=[e for e in rows if e.kind=="Expense"]
+        reimbursable=sum(e.php for e in rows if e.reimbursable and e.php is not None)
+        no_receipt=sum(not e.files and not e.payroll_id for e in rows)
     if page=="Income":
         rows=[e for e in rows if e.kind=="Income"]
     if page in ("Finance","Reports","Income"):
@@ -709,7 +747,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         rate_notes={}
         peso=dict(due=Decimal(0),missing=0,count=0)
         receivables=[invoice for invoice in receivables if invoice.total>0]
+        outstanding_by_currency=defaultdict(Decimal)
         for invoice in receivables:
+            outstanding_by_currency[invoice.currency]+=invoice.expected
             factor=Decimal(1)
             if invoice.currency!="PHP":
                 units={}
@@ -730,6 +770,7 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
                 invoice.needs_fee_rate=True
             peso["count"]+=1
             peso["due"]+=invoice.peso_amount
+        outstanding_by_currency=dict(outstanding_by_currency)
     changes=FinanceChange.objects.select_related("actor").order_by("-pk")[:50]
     statements=FinanceFile.objects.defer("encrypted").filter(account__isnull=False,name__icontains=search).select_related("account") if search else []
     return render(r,"business.html",locals())

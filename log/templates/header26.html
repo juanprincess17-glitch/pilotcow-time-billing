@@ -1,0 +1,5 @@
+<div class="cover-band art26" data-tone="{% firstof row.gradient auto_tone "lagoon" %}">
+<b class="tile-number">{{forloop.counter|default:1|stringformat:"02d"}}</b>
+<b class="tile-category">{{row.course.category|default:"Category"}}</b>
+<div class="chips26">{% for icon in row.icons %}<span><img loading="lazy" src="{{icon.src}}" alt="{{icon.name}}"></span>{% empty %}<span>{{row.course.category.icon|default:"✦"}}</span>{% endfor %}</div>
+</div>

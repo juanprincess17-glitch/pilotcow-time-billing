@@ -49,6 +49,7 @@ class ReceiptForm(forms.Form):
 
 
 def payments(r,nav,admin_groups,month):
+    u=r.user
     # Called within the owner-only, atomic finance workspace.
     finance_access=owner(r.user)
     page="Ledger"

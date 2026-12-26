@@ -1,0 +1,15 @@
+<div data-list26="20">
+<div class="tabs26"><button data-tab26="">All</button><button data-tab26="Draft">Draft</button><button data-tab26="Sent">Sent</button><button data-tab26="Paid">Paid</button><button data-tab26="Overdue">Overdue</button><button data-tab26="Pending">Pending</button></div>
+<div class="tools26"><input type="search" data-search26 aria-label="Filter invoices" placeholder="Filter invoices"><select data-filter26="client" aria-label="Client"><option value="">All clients</option></select><select data-filter26="currency" aria-label="Currency"><option value="">All currencies</option></select></div>
+<div class="scroll26"><table><thead><tr><th data-sort26>Invoice number</th><th data-sort26>Client</th><th>Issue date</th><th>Due date</th><th class="num26">Amount</th><th class="num26">Balance</th><th>Status</th><th>Payment</th></tr></thead>
+<tbody>{% for item in invoices %}<tr data-item26 data-tags="{{item.state}} {% if item.sent_at %}Sent{% endif %} {% if item.overdue %}Overdue{% endif %}" data-client="{{item.client}}" data-currency="{{item.currency}}">
+<td><a href="?page=Invoices&month={{item.month}}&invoice={{item.pk}}">{{item.display_number}}</a>{% if lookup and item.previous_number %}<small>Previously {{item.previous_number}}</small>{% endif %}{% if not item.number and item.currency != item.client.currency %}<small>Review rates for {{item.client.currency}}</small>{% endif %}</td>
+<td>{{item.client}}</td><td>{{item.issued|date:"M j, Y"}}</td><td>{{item.due_date|date:"M j, Y"|default:"—"}}</td><td class="num26">{{item.currency}} {{item.total}}</td><td class="num26">{{item.currency}} {{item.balance}}</td><td><span class="pill {{item.state}}">{% if item.overdue %}Overdue{% elif item.sent_at and item.state == "Pending" %}Sent{% else %}{{item.state}}{% endif %}</span></td>
+<td>{% if item.number %}
+{% if item.installments %}<a href="?page=Ledger&receipt={{item.pk}}">Payments</a>{% else %}<form method="post">{% csrf_token %}
+<input type="hidden" name="action" value="pay_invoice">
+<input type="hidden" name="id" value="{{item.pk}}">
+{% if item.paid_at %}<button class="outline" name="state" value="pending" aria-label="Mark pending {{item.number}}">Mark pending</button>
+{% else %}<button name="state" value="paid" aria-label="Mark paid {{item.number}}">Mark paid</button>{% endif %}
+</form>{% endif %}
+{% else %}<a href="?page=Invoices&month={{item.month}}&invoice={{item.pk}}">Edit</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="8">No matching invoices.</td></tr>{% endfor %}</tbody></table></div></div>

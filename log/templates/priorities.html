@@ -11,18 +11,42 @@
 <input aria-label="Priority date" type="date" name="priorities" value="{{note_day|date:'Y-m-d'}}" required onchange="this.form.requestSubmit()">
 {% if note_day != local_day %}<a href="?page=Priorities&month={{month}}#priorities">Today</a>{% endif %}
 </form></div>
+<div id="taskFilter26"><div class="tabs26"><button data-scope="all" aria-pressed="true">All</button><button data-scope="today">Today</button><button data-scope="upcoming">Upcoming</button><button data-scope="late">Overdue</button><button data-scope="done">Completed</button></div>
+<div class="tools26"><input type="search" placeholder="Search tasks, clients or employees" aria-label="Search tasks, clients or employees"></div></div>
+<div id="scheduled26" hidden>
+{% if scheduled_tasks %}<h3>Scheduled assignments</h3>{% for task in scheduled_tasks %}
+<a class="row26" style="border-bottom:1px solid var(--line);padding:12px 0" href="?page=Priorities&amp;priorities={{task.day|date:'Y-m-d'}}&amp;show={{task.recipient_id|default:'team'}}#group-{{task.recipient_id|default:'team'}}"><strong>{{task.day|date:"M j, Y"}}</strong>
+<span>{% if task.recipient %}{{task.recipient.get_full_name|default:task.recipient.username}}{% else %}Team{% endif %} · {{task.client|default:"General"}}</span><span style="overflow-wrap:anywhere;flex:1 1 215px">{{task.body}}</span>→</a>
+{% endfor %}{% endif %}</div><p id="noTasks26" hidden role="status">No matching tasks.</p>
 <div id="progressPanel">{% include "progress.html" with groups=status_data.groups progress=status_data.progress completed=status_data.completed %}</div>
 <script>
+const filters26=document.getElementById('taskFilter26'),query26=filters26.querySelector('input');
+function refresh26(){
+ const filter=filters26.querySelector('[aria-pressed=true]').dataset.scope;
+ let any=false;
+ const scheduled=document.getElementById('scheduled26');
+ for(const row of scheduled.querySelectorAll('a'))row.hidden=!row.textContent.toLowerCase().includes(query26.value.toLowerCase());
+ scheduled.hidden=filter!=='upcoming'||!scheduled.querySelector('a:not([hidden])');
+ for(const person of document.querySelectorAll('#progressPanel .employee-progress')){
+ let count=0;
+ for(const line of person.querySelectorAll('[data-scope]')){
+ line.hidden=!(filter==='all'||line.dataset.scope===filter)||!(person.querySelector('summary').textContent+' '+line.textContent).toLowerCase().includes(query26.value.toLowerCase());
+ if(!line.hidden)count++;
+ }
+ person.hidden=!count;any=any||count;
+ if(count&&(query26.value||filter!=='all'))person.open=true;
+ }
+ document.getElementById('noTasks26').hidden=!!any||!scheduled.hidden||(!query26.value&&filter==='all');
+}
+query26.oninput=refresh26;
+for(const t of filters26.querySelectorAll('button'))t.onclick=()=>{for(const b of filters26.querySelectorAll('button'))b.setAttribute('aria-pressed',b===t);refresh26()};
 document.getElementById('progressPanel').addEventListener('click', event => {
  const link = event.target.closest('a[data-edit-task]');
  if (!link) return;
  const editor = document.getElementById(link.dataset.editTask);
  if (!editor) return;
  event.preventDefault();
- editor.parentElement.closest('details').open = true;
- editor.open = true;
- editor.scrollIntoView({block:'start'});
- editor.querySelector('textarea').focus({preventScroll:true});
+ editor.showModal();
 });
 setInterval(async () => {
  if(document.hidden) return;
@@ -36,7 +60,7 @@ setInterval(async () => {
    if(panel.querySelector('.employee-progress[open] .reassign[open], form:focus-within'))return;
    const expanded = Array.from(panel.querySelectorAll('details[open]'), el => el.id);
    const focused = panel.querySelector('summary:focus')?.parentElement.id;
-   panel.innerHTML = html;
+   panel.innerHTML = html;refresh26();
    for (const id of expanded) {
     const row = document.getElementById(id);
     if (row) row.open = true;
@@ -49,7 +73,7 @@ setInterval(async () => {
 <h3 style="margin-top:28px">{% if u.is_staff %}Manage tasks and reminders{% else %}My assignments{% endif %}</h3>
 <small>Use the arrows or Move to top to reorder pending tasks, including earlier assignments.{% if manager %} Only tasks you assign are shown here.{% endif %}</small>
 <div class="flex" style="gap:12px;margin:15px 0"><select id="add25" aria-label="Assign a new task to" style="flex:1;min-width:140px">{% for key,name,rows,count,reminder in editors %}<option value="{{key}}">{{name}}</option>{% endfor %}</select>
-<button type="button" class="cta" onclick="const k=document.getElementById('add25').value;document.getElementById('group-'+k).open=true;const box=document.getElementById('new25-'+k);box.open=true;box.querySelector('textarea').focus();box.scrollIntoView({block:'center'})">＋ Add task</button></div>
+<button type="button" class="cta" onclick="const k=document.getElementById('add25').value;document.getElementById('new25-'+k).showModal()">＋ Add task</button>{% if u.is_staff %}<button type="button" class="outline" onclick="document.getElementById('rem26-'+document.getElementById('add25').value).showModal()">Reminder</button>{% endif %}</div>
 {% for key,name,rows,count,reminder in editors %}
 <details id="group-{{key}}" {% if expanded == key %}open{% endif %} style="margin-top:16px;border-top:1px solid #eee6f3;padding-top:14px">
 <summary style="cursor:pointer"><b>{{name}}</b> <span class="pill">{{count}} task{{count|pluralize}}</span>{% if reminder %} <span class="pill green">Reminder</span>{% endif %}</summary>
@@ -65,8 +89,10 @@ setInterval(async () => {
 {% if note.rank > 1 %}<button class="outline" name="action" value="move_first" style="padding:5px 8px;font-size:12px" aria-label="Move task {{note.rank}} to top">Move to top</button>{% endif %}
 {% endif %}</form>
 {% endif %}
-<details {% if note %}id="task-{{note.pk}}"{% else %}id="new25-{{key}}"{% endif %} style="scroll-margin-top:90px;flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
-<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {% if note.series_key %}↻ {% endif %}{{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
+<button type="button" class="pick26" aria-haspopup="dialog">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {% if note.series_key %}↻ {% endif %}{{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</button>
+<dialog class="modal26" {% if note %}id="task-{{note.pk}}"{% else %}id="new25-{{key}}"{% endif %} {% if form.errors %}data-invalid{% endif %} aria-label="Task for {{name}}">
+<div class="flex"><h2>{% if note %}Edit{% else %}Add{% endif %} task</h2><button class="outline" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button></div>
+<span class="pill">{{name}}</span>{{form.non_field_errors}}
 {% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">Open task ↗</a>{% endif %}
 <form method="post" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
 {% if note %}<input type="hidden" name="priority_id" value="{{note.pk}}">{% endif %}
@@ -79,23 +105,46 @@ setInterval(async () => {
 <div class="pair" style="margin-top:12px">
 <label>Due date (optional){{form.due_date}}{{form.due_date.errors}}</label>
 <label>Due time (Manila, optional){{form.due_time}}{{form.due_time.errors}}</label></div>
+<label style="display:block;margin-top:12px">Priority{{form.importance}}{{form.importance.errors}}</label>
 {% if not note %}<div class="pair" style="margin:14px 0"><label>Repeat{{form.repeat}}{{form.repeat.errors}}</label><label>Repeat through{{form.until}}{{form.until.errors}}</label></div>
 <small>The first task starts on {{note_day}}. Repeats keep the same time to deadline, up to one year.</small>
 {% elif note.series_key %}<p>Repeating task · Edits apply to this occurrence only.</p><button class="outline" name="action" value="stop_series" formnovalidate onclick="return confirm('Remove later uncompleted occurrences?')">Stop future repeats</button>{% endif %}
-<div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Add task{% endif %}</button>
-{% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
-</form></details></div>
+<div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Save task{% endif %}</button>
+{% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}<button type="button" class="outline" onclick="this.closest('dialog').close()">Cancel</button></div>
+</form></dialog></div>
 {% endfor %}
-{% if u.is_staff %}<form method="post" style="margin-top:18px">{% csrf_token %}
+{% if u.is_staff %}
+<button type="button" class="pick26" style="margin-top:14px" aria-haspopup="dialog">{% if reminder %}<b>Edit reminder</b> · {{reminder|truncatechars:75}}{% else %}＋ Add reminder{% endif %}</button>
+<dialog class="modal26" id="rem26-{{key}}" aria-label="Reminder for {{name}}">
+<div class="flex"><h2>{% if reminder %}Edit{% else %}Add{% endif %} reminder</h2><button class="outline" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button></div>
+<form method="post" style="margin-top:18px">{% csrf_token %}
 <input type="hidden" name="recipient" value="{{key}}">
 <label><strong>{% if key == "team" %}General reminder for all employees{% else %}Private reminder for {{name}}{% endif %}</strong>
 <small>Shows immediately, regardless of the task date. Stays until you update or remove it.</small>
-<textarea style="width:100%;font:inherit;resize:vertical;margin:10px 0" name="reminder" maxlength="2000" required rows="2" placeholder="Write a reminder…">{{reminder}}</textarea></label>
+<textarea style="width:100%;font:inherit;resize:vertical;margin:10px 0" name="reminder" oninput="this.setCustomValidity(this.value.trim()?'':'Enter a reminder.')" maxlength="2000" required rows="2" placeholder="Write a reminder…">{{reminder}}</textarea></label>
 <div class="actions"><button name="action" value="save_reminder">Save reminder</button>
-{% if reminder %}<button class="outline" name="action" value="remove_reminder" formnovalidate>Remove reminder</button>{% endif %}</div>
-</form>{% endif %}
+{% if reminder %}<button class="outline" name="action" value="remove_reminder" formnovalidate>Remove reminder</button>{% endif %}<button type="button" class="outline" onclick="this.closest('dialog').close()">Cancel</button></div>
+</form></dialog>{% endif %}
 </details>
 {% endfor %}
+<script>
+for(const d of document.querySelectorAll('dialog.modal26')){
+ const trigger=d.previousElementSibling;
+ trigger.setAttribute('aria-controls',d.id);
+ trigger.onclick=()=>d.showModal();
+ document.body.append(d);
+ d.querySelectorAll('textarea').forEach(x=>x.autofocus=true);
+ d.addEventListener('close',()=>{
+   d.querySelector('form').reset();
+   d.querySelector('textarea').setCustomValidity('');
+ });
+ d.addEventListener('click',e=>{
+   const r=d.getBoundingClientRect();
+   if(e.target===d && (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom))d.close();
+ });
+ if(d.hasAttribute('data-invalid')||location.hash==='#'+d.id)d.showModal();
+}
+</script>
 </section>
 {% endif %}
 {% else %}
