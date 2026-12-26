@@ -16,6 +16,12 @@
 {% if person %}<p><a href="?page=Employees&person={{person.pk}}&month={{month}}&bank">View bank details →</a></p>{% endif %}
 </section>
 <div>
+<section><h2>Employment letters</h2>
+<small>Confirm the employee’s name under Account. These details are managed by admins and used on official letters.</small>
+<label>Official position{{employee_form.official_position}}</label>{{employee_form.official_position.errors}}
+<div class="pair"><label>Employment start date{{employee_form.employment_start}}</label><label>Title (optional){{employee_form.honorific}}</label></div>
+{{employee_form.employment_start.errors}}{{employee_form.honorific.errors}}
+<small>Saving a position and start date enables self-service COEs for active employees. Clear either field to stop new COEs.</small></section>
 <section><h2>Daily goal</h2>
 <label>Hours per day{{employee_form.daily_hours}}</label>{{employee_form.daily_hours.errors}}
 <small>Enter whole hours, such as 4 or 8. Leave blank for no target. Counts all saved time and does not affect payroll.</small></section>

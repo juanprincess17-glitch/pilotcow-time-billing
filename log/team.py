@@ -10,6 +10,9 @@ from .models import Profile
 
 
 class EmployeeForm(forms.ModelForm):
+    honorific = forms.ChoiceField(required=False,choices=[(s,s or "None") for s in ("","Ms.","Mr.","Mrs.","Mx.","Dr.")])
+    official_position = forms.CharField(required=False,max_length=100)
+    employment_start = forms.DateField(required=False,widget=forms.DateInput(format="%Y-%m-%d",attrs={"type":"date"}))
     is_manager = forms.BooleanField(required=False)
     daily_hours = forms.IntegerField(required=False, min_value=1, max_value=24)
     monthly_hours = forms.IntegerField(label="Monthly billable hours", initial=40, min_value=1, max_value=744)
@@ -52,7 +55,7 @@ class EmployeeForm(forms.ModelForm):
             profile = Profile.objects.filter(user=self.instance).first()
             if profile:
                 self.initial["is_manager"] = profile.is_manager
-                for key in ("daily_hours", "monthly_fee", "extra", "monthly_hours"):
+                for key in ("official_position","employment_start","honorific","daily_hours", "monthly_fee", "extra", "monthly_hours"):
                     self.initial[key] = getattr(profile, key)
             self.fields["clients"].initial = self.instance.client_set.all()
         if self.is_bound and "monthly_hours" not in self.data:
@@ -66,7 +69,7 @@ class EmployeeForm(forms.ModelForm):
         return value
 
 
-def save_employee(form):
+def save_employee(form,actor):
     # Password is excluded from the model update until it has been hashed.
     old = User.objects.get(pk=form.instance.pk) if form.instance.pk else None
     user = form.save(commit=False)
@@ -79,9 +82,12 @@ def save_employee(form):
         user.is_active = False
         user.set_unusable_password()
     user.save()
+    official={key:form.cleaned_data[key] for key in ("official_position","employment_start","honorific") if key in form.data}
+    if official:
+        official["verified_by"]=actor
     Profile.objects.update_or_create(
         user=user,
-        defaults={"daily_hours": form.cleaned_data["daily_hours"] if "daily_hours" in form.data else form.initial.get("daily_hours"), **{k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra", "monthly_hours")}, "is_manager": form.cleaned_data["is_manager"]},
+        defaults={**official,"daily_hours": form.cleaned_data["daily_hours"] if "daily_hours" in form.data else form.initial.get("daily_hours"), **{k: form.cleaned_data.get(k) or 0 for k in ("monthly_fee", "extra", "monthly_hours")}, "is_manager": form.cleaned_data["is_manager"]},
     )
     user.client_set.set(form.cleaned_data["clients"])
 
@@ -103,7 +109,18 @@ def rollup(entries):
 
 
 def sample_sheets():
-    return []
+    f = settings.BASE_DIR / ".sheet-preview.json"
+    samples = json.loads(f.read_text()) if f.exists() else []
+    names = ["Kristeen Custodio", "Erika Crisologo", "Kriszel Otoman"]
+    for sample in samples:
+        totals = dict.fromkeys(names, 0)
+        for index, row in enumerate(sample["rows"]):
+            name = names[index % 3]
+            totals[name] += row[3]
+            row.append(name)
+        sample["mapping"] = [(name, duration(value)) for name, value in totals.items()]
+    return samples
+
 
 def send_worksheet(user, month, recipient, response):
     from django.core.mail import EmailMessage as Mail

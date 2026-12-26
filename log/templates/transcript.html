@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<h1>Training transcripts</h1><section><form method="post">{% csrf_token %}
+<label>Video link<input name="url" type="url" value="{{post.url}}" placeholder="https://www.youtube.com/watch?v=…"></label>
+<p>Use a YouTube video with public captions you have permission to reuse. English is preferred when available.</p>
+{% if provider %}<label><input name="consent" type="checkbox"> For a direct audio or video link, send this URL and its media to Deepgram for paid transcription. Only use authorized public media.</label>{% else %}<small>Direct MP4 and audio links require a Deepgram API key.</small>{% endif %}
+<details><summary>Or paste captions from an SRT or VTT file</summary><textarea name="captions" rows="6">{{post.captions}}</textarea></details>
+<button class="cta">Generate transcript</button></form></section>
+{% if text %}<section><h2>Review before adding to a lesson</h2><textarea id="copy25" rows="16">{{text}}</textarea><button onclick="const t=document.getElementById('copy25');t.select();navigator.clipboard.writeText(t.value).then(()=>this.textContent='Copied')">Copy text</button> <a href="?page=Library">Training Library →</a></section>
+{% elif post %}<section>Couldn’t retrieve this transcript. Check captions, video access and provider settings, or paste captions above.</section>{% endif %}{% endblock %}

@@ -1,0 +1,24 @@
+{% extends "base.html" %}{% block content %}
+<style>
+#attempt25{counter-reset:question}
+#attempt25 label{margin:5px 0;cursor:pointer;border:1px solid #eee9f4;border-radius:12px;font-size:14px;font-weight:500}
+#attempt25 label:has(:checked){background:#f6f0ff;color:#61227d;border-color:#a072bf}
+#attempt25 label:hover{border-color:#af8bc2}
+#attempt25 label input{height:17px;width:17px!important;min-height:0;margin:0;accent-color:#822f99;flex-shrink:0}
+#attempt25 .choices{display:grid;gap:0 14px;grid-template-columns:1fr 1fr;margin-top:12px}
+@media(max-width:760px){#attempt25 .choices{grid-template-columns:1fr}}
+</style>
+<h1>{{quiz.title}}</h1><p>Attempt {{state.current.number}} of 3 · {{state.remaining}} remaining after this attempt · Pass at {{quiz.passing}}%</p>
+<p>{{lesson.title}} is locked until you submit your answers. You can return to this attempt. Unsubmitted choices reset if you leave.</p>
+{% if error %}<p role="alert">{{error}}</p>{% endif %}
+<section style="padding:15px 22px"><div class="flex"><b id="answered">0 of {{prompts|length}} answered</b><progress id="quizbar" value="0" max="{{prompts|length}}" style="width:45%;accent-color:#792f94"></progress></div></section>
+<form id="attempt25" method="post" action="?page=Trainings&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}<input type="hidden" name="attempt" value="{{state.current.pk}}">
+{% for prompt,choices in prompts %}<section><h3>{{forloop.counter}}. {{prompt}}</h3>
+<div class="choices">{% for choice in choices %}<label style="display:flex;align-items:center;gap:12px;padding:10px"><input required style="width:auto" type="radio" name="q{{forloop.parentloop.counter0}}" value="{{forloop.counter0}}">{{choice}}</label>{% endfor %}</div></section>{% endfor %}
+<button class="cta" name="act" value="submit_quiz">Submit quiz</button></form><script>
+(()=>{const form=document.getElementById('attempt25'),bar=document.getElementById('quizbar');
+const count=()=>{bar.value=form.querySelectorAll(':checked').length;document.getElementById('answered').textContent=bar.value+' of '+bar.max+' answered'};
+form.addEventListener('change',count);count();
+addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+if('BroadcastChannel' in window){const lock=new BroadcastChannel('lesson-{{u.pk}}-{{lesson.pk}}');lock.postMessage('locked')}
+})()</script>{% endblock %}

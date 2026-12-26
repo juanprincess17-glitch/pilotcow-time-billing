@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load training_time %}{% block content %}
+<style>
+.report25{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.report25 select,.report25 input{flex:1 1 180px;min-width:0}
+.totals25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px}
+.totals25 div{padding:16px;background:#f7f3fb;border-radius:14px}
+.totals25 strong{display:block;font-size:21px;color:#49245f;margin:6px 0}
+</style><h1>{{page_title}}</h1><section><form class="report25"><input type="hidden" name="page" value="{{page}}">
+<select name="employee" aria-label="Employee"><option value="">Everyone</option>{% for p in people %}<option value="{{p.pk}}" {% if p.pk|stringformat:"s" == q.employee %}selected{% endif %}>{{p.get_full_name|default:p.username}}{% if p == u %} (you){% endif %}</option>{% endfor %}</select>
+{% if page == 'Viewing' %}<input aria-label="Month" type="month" name="month" value="{{month}}">{% endif %}<button class="cta">Filter</button></form></section>
+{% if page == 'Viewing' %}
+<section><h2>Playback · {{month}}</h2><p>Active playback in visible YouTube and MP4 players, in Manila time. Replays count. Finished means the player reached the end. External links and past sessions without tracking are unavailable.</p>
+<div class="totals25">{% for person,t in totals.items %}<div><b>{{person.get_full_name|default:person.username}}</b><strong>{% if t.0 %}{{t.0|video_time}}{% else %}0s{% endif %}</strong> watched · {{t.1}} finished</div>{% empty %}No playback recorded.{% endfor %}</div></section>
+<section style="overflow:auto"><h2>Daily history</h2><table><thead><tr><th>Day</th><th>Person</th><th>Video</th><th>Watched</th><th>Listed length</th><th>Finished</th></tr></thead><tbody>
+{% for group in daily_groups %}{% if group.items|length > 1 %}<tr style="background:#f7f3fb"><td>{{group.day|date:"M j"}}</td><td>{{group.person.get_full_name|default:group.person.username}}</td><td><b>Day total</b></td><td><b>{{group.seconds|video_time}}</b></td><td>—</td><td>{{group.finished}} finished</td></tr>{% endif %}{% for w in group.items %}<tr><td>{{w.day|date:"M j"}}</td><td>{{w.user.get_full_name|default:w.user.username}}</td><td>{{w.title}}<small>{{w.lesson.training}}</small></td><td><b>{{w.seconds|video_time}}</b></td><td>{{w.duration|video_time}}</td><td>{{w.ended|yesno:"Yes,No"}}</td></tr>{% endfor %}{% endfor %}
+</tbody></table></section>
+{% else %}<section style="overflow:auto"><table><thead><tr><th>Employee</th><th>Quiz</th><th>Attempt</th><th>Score</th><th>Result</th><th>Submitted</th></tr></thead>
+<tbody>{% for a in attempts %}<tr><td>{{a.user.get_full_name|default:a.user.username}}</td><td>{{a.quiz.title}}<small>{{a.quiz.lesson.title}}</small></td><td>{{a.number}} of 3</td><td>{% if a.submitted %}{{a.score}}%{% endif %}</td><td>{% if not a.submitted %}In progress{% elif a.score >= a.quiz.passing %}Passed{% else %}Below {{a.quiz.passing}}%{% endif %}</td><td>{{a.submitted|default:"—"}}</td></tr>{% empty %}<tr><td colspan="6">No attempts yet.</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

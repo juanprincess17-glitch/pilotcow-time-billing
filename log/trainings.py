@@ -24,11 +24,11 @@ from .models import TrainingCategory, Training, Lesson, Enrollment, LessonDone, 
 from .finance import cipher
 from .models import LessonVideo, VideoDone
 
-from . import projects
+from . import projects, quizzes
 from .models import Submission
 
 ADMIN = {"Library":"Training Library","Assign":"Assign Training","Progress":"Employee Progress","Projects":"Project Submissions",
-         "Categories":"Categories","Trainings":"My Trainings"}
+         "Viewing":"Video history","QuizResults":"Quiz results","Transcripts":"Transcripts","Categories":"Categories","Trainings":"My Trainings"}
 MB = 1024**2
 MANILA = ZoneInfo("Asia/Manila")
 
@@ -360,7 +360,22 @@ def serve(request,asset):
         for index,row in enumerate(chunks.iterator(chunk_size=1),start//MB):
             offset = index*MB
             yield cipher().decrypt(bytes(row.encrypted))[max(0,start-offset):end-offset+1]
+    if asset.role=="resource" and asset.name.lower().endswith(".zip") and "manifest" in request.GET:
+        from zipfile import ZipFile, BadZipFile
+        if match or size>10*MB:
+            raise Http404
+        try:
+            with ZipFile(BytesIO(b"".join(blocks()))) as archive:
+                rows=archive.infolist()
+                listing=[f"{len(rows)} entries · first 200 shown"]
+                listing.extend(f"{f.filename[:300]}  ({f.file_size} bytes)" for f in rows[:200])
+                return HttpResponse("\n".join(listing),content_type="text/plain; charset=utf-8")
+        except (BadZipFile,UnicodeError,ValueError):
+            return HttpResponse("Archive preview unavailable.",content_type="text/plain",status=400)
     mime = {"clip":"video/mp4","video":"video/mp4","resource":"application/octet-stream"}.get(asset.role)
+    preview_pdf = asset.role=="resource" and asset.name.lower().endswith(".pdf") and "preview_pdf" in request.GET
+    if preview_pdf:
+        mime="application/pdf"
     if not mime:
         first = cipher().decrypt(bytes(asset.lessonchunk_set.first().encrypted))
         mime = "image/png" if first.startswith(b"\x89PNG") else "image/webp" if first.startswith(b"RIFF") else "image/jpeg"
@@ -368,7 +383,7 @@ def serve(request,asset):
     response["Content-Length"] = end-start+1
     response["Accept-Ranges"] = "bytes"
     response["Cache-Control"] = "private, no-store"
-    response["Content-Disposition"] = content_disposition_header(asset.role=="resource" or "download" in request.GET,asset.name)
+    response["Content-Disposition"] = content_disposition_header((asset.role=="resource" and not preview_pdf) or "download" in request.GET,asset.name)
     if match:
         response["Content-Range"] = f"bytes {start}-{end}/{size}"
     return response
@@ -438,7 +453,7 @@ def screen(r,page,nav,admin_groups):
         return HttpResponse(bytes(item.cover),content_type="image/jpeg",headers={"Cache-Control":"private, no-store"})
     if q.get("file"):
         asset=get(LessonFile.objects.select_related("submission","lesson"),pk=q["file"],lesson__in=accessible,lesson__training__in=courses if staff else visible)
-        if projects.blocked(user,asset.lesson):
+        if projects.blocked(user,asset.lesson) or quizzes.locked(user,asset.lesson):
             raise PermissionDenied
         if asset.submission_id and asset.submission.user_id!=user.pk and (not staff or asset.submission.state=="Draft"):
             raise Http404
@@ -450,6 +465,48 @@ def screen(r,page,nav,admin_groups):
     action = post.get("act") if post is not None else None
     if lesson and projects.blocked(user,lesson):
         raise PermissionDenied
+    if page in ("Viewing","QuizResults","Transcripts"):
+        from .reports25 import report
+        return report(r,locals())
+    if page=="Library" and lesson and "quiz" in q and lesson.kind!="Project":
+        quiz=quizzes.Quiz.objects.filter(lesson=lesson).first()
+        bank=quizzes.BANK
+        preset=q.get("preset")
+        questions=bank.get(preset,quiz.questions if quiz else [["",[""]*4,0]])
+        if post is not None:
+            try:
+                return quizzes.save(r,lesson)
+            except (ValidationError,ValueError,IndexError,KeyError) as exc:
+                error=exc.messages[0] if isinstance(exc,ValidationError) else "Check the quiz fields."
+                try:
+                    questions=quizzes.questions(post)
+                except (ValidationError,ValueError,IndexError):
+                    pass
+        return render(r,"quiz_editor.html",locals())
+    if page=="Trainings" and lesson:
+        if action in ("start_quiz","submit_quiz"):
+            if "preview" in q or course.status!="Published":
+                raise PermissionDenied
+            try:
+                return quizzes.run(r,lesson)
+            except ValidationError as exc:
+                error=exc.messages[0]
+        if quizzes.locked(user,lesson):
+            if action and action!="submit_quiz":
+                raise PermissionDenied
+            quiz=lesson.quiz
+            state=quizzes.status(user,quiz)
+            prompts=[(question,choices) for question,choices,_ in quiz.questions]
+            return render(r,"quiz_take.html",locals())
+    if page in ("Assign","Progress") and action=="deadline":
+        assignment=get(Enrollment,pk=post.get("assignment"),user__is_staff=False)
+        try:
+            assignment.due=forms.DateField(required=False).clean(post.get("due"))
+            assignment.save(update_fields=["due"])
+            messages.success(r,"Deadline updated for "+str(assignment.user))
+        except ValidationError:
+            messages.error(r,"Enter a valid deadline or leave it empty.")
+        return redirect(r.get_full_path())
     if page=="Projects":
         if action in ("approve_project","revise_project"):
             try:
@@ -680,6 +737,11 @@ def screen(r,page,nav,admin_groups):
                 preview = course.status!="Published" or "preview" in q
                 lesson = next((l for l in info["lessons"] if l == lesson), None) or info["next"] or next(iter(info["lessons"]),None)
                 if lesson:
+                    if quizzes.locked(user,lesson):
+                        return redirect(f"/?page=Trainings&course={course.pk}&lesson={lesson.pk}")
+                    quiz=quizzes.Quiz.objects.filter(lesson=lesson).first()
+                    if quiz:
+                        state=quizzes.status(user,quiz)
                     content = richtext(lesson.content)
                     links = list(resources(lesson.links))
                     video_id = youtube(lesson.url) if lesson.kind=="YouTube" else ""

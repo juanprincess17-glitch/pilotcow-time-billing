@@ -1,10 +1,11 @@
+<style>body .learn .video-part{padding:0;border:0;border-bottom:1px solid #eee9f4;border-radius:0}body .learn .video-part[open]{padding-bottom:15px}.row25 .tag{display:grid;place-items:center;min-width:32px;height:32px;padding:0}.row25 b{overflow-wrap:anywhere}.learn .video-part>summary{display:block;cursor:pointer;list-style:none}.video-part summary::-webkit-details-marker{display:none}.row25{display:grid;grid-template-columns:auto minmax(0,1fr) auto 20px;align-items:center;gap:12px;padding:14px 0}.video-part[open] .row25,.row25:hover{color:#bb2069}.video-part[open] .row25 svg{transform:rotate(180deg)}</style>
 {% load training_time %}
 <div class="lr soft"><b class="wide">{{watched|length}} of {{clips|length}} videos complete · {{lesson.percent}}%</b>
 <progress value="{{watched|length}}" max="{{clips|length}}"></progress></div>
 {% for clip in clips %}
 <details id="clip-{{clip.pk}}" class="stripe video-part" {% if clip == resume %}open{% endif %}>
-<summary><div class="lr"><span class="tag">{% if clip.watched %}✓{% else %}{{forloop.counter|stringformat:"02d"}}{% endif %}</span>
-<b class="wide">{{clip.title}}</b> {{clip.seconds|video_time}} <span aria-hidden="true">⌄</span></div></summary>
+<summary><div class="row25"><span class="tag">{% if clip.watched %}✓{% else %}{{forloop.counter|stringformat:"02d"}}{% endif %}</span>
+<b class="wide">{{clip.title}}</b><span style="white-space:nowrap">{{clip.seconds|video_time}}</span><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="m4 7 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div></summary>
 {% if clip.youtube_id %}<iframe loading="lazy" title="{{clip.title}}" allowfullscreen src="https://www.youtube-nocookie.com/embed/{{clip.youtube_id}}?enablejsapi=1"></iframe>
 {% elif clip.asset_id %}<video controls playsinline preload="none" src="{{mine}}&file={{clip.asset_id}}"></video>{% endif %}
 {% if clip.url %}<a href="{{clip.url}}" target="_blank" rel="noopener">Open in {{clip.source}} ↗</a>{% endif %}
@@ -24,7 +25,7 @@
 <div id="series-finished">{% if lesson.practice %}<div class="soft"><b>Optional practice</b><p class="pre">{{lesson.practice}}</p></div>{% endif %}</div>
 {% if not lesson.finished %}<small>Your progress saves after each video. Complete all videos to finish this lesson.</small>{% endif %}
 <script>document.querySelectorAll('.video-part').forEach(part=>part.addEventListener('toggle',()=>{
- if(!part.open){part.querySelector('video')?.pause();const frame=part.querySelector('iframe');if(frame)frame.src=frame.src}
+ if(!part.open){part.querySelector('video')?.pause();const frame=part.querySelector('iframe');if(frame && !window.YT?.Player)frame.src=frame.src}
 }));</script>
 <style>
 .video-action,.video-action strong,.video-action button{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

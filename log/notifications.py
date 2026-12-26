@@ -20,6 +20,13 @@ def alert(key, label, text, url, order, urgent=False):
 
 
 def admin_items(today):
+    from .models import FileRequest
+    for file in FileRequest.objects.filter(document=None,declined=False).select_related("employee"):
+        yield alert(f"file:{file.pk}","File requested",f"{file.employee} · {file.kind} · {file.month}",
+                    f"/?page=Documents&prepare={file.pk}#issue26",file.pk)
+    from .models import LeaveRequest
+    for req in LeaveRequest.objects.filter(status="Pending").select_related("employee"):
+        yield alert(f"leave:{req.pk}","Leave request",f"{req.employee} · {req.start} – {req.end}","/?page=Leave",req.pk)
     for work in Submission.objects.filter(state="For review").select_related("lesson","user"):
         yield alert(f"submission:{work.pk}", "Project submitted",
                     f"{work.user.get_full_name() or work.user.username} · {work.lesson.title}",
@@ -42,6 +49,15 @@ def admin_items(today):
 
 
 def employee_items(user,today):
+    from .models import FileRequest
+    for file in FileRequest.objects.filter(employee=user).filter(Q(document__isnull=False)|Q(declined=True)).order_by("-pk")[:10]:
+        yield alert(f"request-outcome:{file.pk}","Request declined" if file.declined else "File ready",
+            f"{file.kind} · {file.month}","/?page=Documents"+(f"&doc={file.document_id}" if file.document_id else ""),file.pk)
+    from .models import LeaveRequest
+    for req in LeaveRequest.objects.filter(employee=user,decided__isnull=False).order_by("-decided")[:10]:
+        yield alert(f"decision:{req.pk}","Leave "+req.status.lower(),str(req.start),"/?page=Leave",req.pk)
+    for doc in user.staff_docs.filter(requested=True,signed=None):
+        yield alert(f"doc:{doc.pk}","Signature requested",doc.title,f"/?page=Documents&doc={doc.pk}",doc.pk)
     projects=allowed_lessons(user).filter(kind="Project",training__status="Published")
     latest={}
     for work in Submission.objects.filter(user=user,lesson__in=projects):

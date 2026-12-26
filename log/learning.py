@@ -14,6 +14,8 @@ from django.views.decorators.http import require_http_methods
 
 from .models import LearningDay, LearningPresence, LessonDone, TrainingCategory
 from .trainings import allowed_lessons
+from .models import WatchDay
+from .quizzes import locked
 
 MANILA = ZoneInfo("Asia/Manila")
 ACTIVE = {"Watching", "Reading"}
@@ -30,8 +32,28 @@ def pulse(user, data, now):
         return HttpResponseBadRequest()
     lesson = get_object_or_404(allowed_lessons(user), pk=pk, training__status="Published")
     from .projects import blocked
-    if blocked(user,lesson):
+    if blocked(user,lesson) or locked(user,lesson):
         raise PermissionDenied
+    clip=0
+    if lesson.kind=="Series" and data.get("clip","0")!="0":
+        if not data["clip"].isdigit() or len(data["clip"])>10:
+            return HttpResponseBadRequest()
+        clip=get_object_or_404(lesson.videos,pk=data["clip"],source__in=["YouTube","MP4"]).pk
+    def credit(item,part,day,seconds,ended=False):
+        if item.kind=="Series":
+            video=item.videos.filter(pk=part).first()
+            if not video:
+                return
+            title,length=video.title,video.seconds
+        elif item.kind in ("MP4","YouTube"):
+            title,length=item.title,item.duration_seconds
+        else:
+            return
+        watch,_=WatchDay.objects.get_or_create(user=user,lesson=item,clip=part,day=day,
+            defaults=dict(title=title[:180],duration=length or 0))
+        watch.seconds+=seconds
+        watch.ended=watch.ended or ended
+        watch.save(update_fields=["seconds","ended"])
     # Serialize all tabs for this user and credit only one short interval.
     User.objects.select_for_update().get(pk=user.pk)
     old = LearningPresence.objects.select_for_update().filter(user=user).first()
@@ -49,9 +71,13 @@ def pulse(user, data, now):
                     row, _ = LearningDay.objects.get_or_create(
                         user=user, lesson_id=old.lesson_id, day=start.date())
                     LearningDay.objects.filter(pk=row.pk).update(seconds=F("seconds")+seconds)
+                    if old.state=="Watching" and tab==old.tab and data.get("progress")=="1":
+                        credit(old.lesson,old.clip,start.date(),seconds)
                 start = end
+        if old.tab==tab and old.lesson_id==lesson.pk and old.clip==clip and data.get("ended")=="1":
+            credit(lesson,clip,now.astimezone(MANILA).date(),0,True)
     LearningPresence.objects.update_or_create(user=user, defaults=dict(
-        lesson=lesson, tab=tab, state=state, seen=now))
+        lesson=lesson, clip=clip, tab=tab, state=state, seen=now))
     return HttpResponse(status=204)
 
 
@@ -61,8 +87,6 @@ def pulse(user, data, now):
 def activity(request):
     now = timezone.now().astimezone(MANILA)
     if request.method == "POST":
-        if request.user.is_staff:
-            raise PermissionDenied
         return pulse(request.user, request.POST, now)
     if not request.user.is_staff:
         raise PermissionDenied

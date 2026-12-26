@@ -1,0 +1,58 @@
+<style>
+#timer25{position:fixed;bottom:18px;right:20px;z-index:40;color:#332047}
+#float25{font-size:14px;border-radius:26px;display:flex;align-items:center;gap:8px;box-shadow:0 3px 15px #35194833;background:#572675;color:white;padding:12px 16px;font-variant-numeric:tabular-nums}
+#quick25{position:absolute;bottom:52px;right:0;width:min(330px,89vw);background:white;box-shadow:0 5px 36px #321f5326;border:1px solid #e6def2;padding:18px;border-radius:16px;max-height:75vh;overflow:auto;overflow-wrap:anywhere}
+#quick25 label{display:block;margin:10px 0}#quick25 [hidden],#quick25[hidden]{display:none!important}
+</style>
+<div id="timer25"><button type="button" aria-controls="quick25" aria-expanded="false" id="float25" aria-label="Workspace timer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 4v4l3 2"/></svg><span>Timer</span></button>
+<form id="quick25" hidden>{% csrf_token %}<div class="flex"><b>Workspace timer</b><button type="button" class="outline" aria-label="Close" id="close25">×</button></div>
+<div data-start hidden><label>Client<select name="client" required></select></label>
+<label>Task<input name="task" required maxlength="240"></label>
+<label>Work link<input name="link" type="url" maxlength="2048"></label>
+<label><input type="checkbox" name="billable" checked> Billable</label><button class="cta" value="start_timer">Start timer</button></div>
+<div data-stop hidden><p></p><label hidden>Actual minutes<input type="number" name="corrected_minutes" min="1" max="1440"></label>
+<button class="cta" value="stop_timer">Stop and log time</button> <button value="cancel_timer" class="outline" formnovalidate>Discard</button></div><small role="status"></small></form></div>
+<script>
+(()=>{
+const b=document.getElementById('float25'),f=document.getElementById('quick25'),start=f.querySelector('[data-start]'),stop=f.querySelector('[data-stop]'),msg=f.querySelector('small'),label=b.querySelector('span'),sel=f.elements.client;
+let running=null,epoch=0,pending=false;
+function tick(){
+ if(!running){label.textContent='Timer';return}
+ let n=Math.floor((Date.now()-epoch)/1000);
+ label.textContent=[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');
+ stop.querySelector('label').hidden=n<86430;
+}
+async function sync(data){
+ if(pending)return;pending=true;
+ try{
+ const res=await fetch('/quick-timer/',data?{method:'POST',body:data}:{}),d=await res.json();
+ if(d.error){msg.textContent=d.error;return}
+ running=d.id;epoch=Date.now()-d.elapsed*1000;tick();
+ start.hidden=!!d.id;stop.hidden=!d.id;
+ start.querySelectorAll('input,select').forEach(e=>e.disabled=!!d.id);
+ if(d.id)stop.querySelector('p').textContent=d.client+' · '+d.task;
+ else{
+ const saved=sel.value;sel.replaceChildren(new Option('Select client',''));
+ for(const [id,name,method] of d.clients)sel.add(new Option(name+(method==='Internal'?' · Internal':''),id));
+ if(saved)sel.value=saved;
+ }
+ if(data){
+ msg.textContent=d.id?'Timer started':data.get('action')==='cancel_timer'?'Timer discarded':'Time saved to My time';
+ if(!d.id)f.reset();
+ const banner=document.getElementById('elapsed')?.closest('section');
+ if(banner)banner.hidden=true;
+ }
+ }catch{msg.textContent='Unable to confirm timer status. Reopen to check.'}finally{pending=false}
+}
+b.onclick=()=>{f.hidden=!f.hidden;b.setAttribute('aria-expanded',String(!f.hidden));if(!f.hidden){msg.textContent='';sync()}};
+document.getElementById('close25').onclick=()=>b.click();
+f.onkeydown=e=>{if(e.key==='Escape')b.click()};
+f.onsubmit=e=>{
+ e.preventDefault();const act=e.submitter?.value||(running?'stop_timer':'start_timer');
+ if(act==='cancel_timer'&&!confirm('Discard without logging?'))return;
+ const data=new FormData(f);data.set('action',act);data.set('zone',Intl.DateTimeFormat().resolvedOptions().timeZone);
+ if(running)data.set('running_id',running);sync(data);
+};
+sync();setInterval(tick,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&f.hidden)sync()})
+})();
+</script>

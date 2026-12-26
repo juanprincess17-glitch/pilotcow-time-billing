@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block content %}
+<h1>Quiz editor</h1><a href="?page=Library&course={{course.pk}}">← {{lesson.title}}</a>
+<style>#questions section{margin:16px 0;background:#faf8fd}#questions label{display:block;margin-bottom:10px}#questions input{background:white}#questions .grid{gap:14px}</style><section><h3>Start with a 10-question quiz</h3>{% for key in bank %}<a class="outline" href="?page=Library&course={{course.pk}}&lesson={{lesson.pk}}&quiz=1&preset={{key|urlencode}}">{{key}}</a> {% endfor %}
+<p>Review the questions before saving. The quiz becomes visible with its lesson and locks after the first attempt.</p>
+{% if error %}<p role="alert">{{error}}</p>{% endif %}
+<form method="post">{% csrf_token %}
+<label>Quiz title<input required maxlength="160" name="title" value="{% firstof post.title preset quiz.title lesson.title %}"></label>
+<label>Passing score (%)<input type="number" name="passing" min="1" max="100" value="{% firstof post.passing quiz.passing "80" %}" required></label>
+<div id="questions">{% for prompt,choices,correct in questions %}
+<section><label>Question<input name="prompt" value="{{prompt}}" required></label>
+<div class="grid">{% for choice in choices %}<label>Choice {{forloop.counter}}<input name="choice{{forloop.counter0}}" value="{{choice}}" required></label>{% endfor %}</div>
+<label>Correct choice<select name="correct">{% for choice in choices %}<option value="{{forloop.counter0}}" {% if correct == forloop.counter0 %}selected{% endif %}>Choice {{forloop.counter}}</option>{% endfor %}</select></label>
+<button type="button" onclick="if(this.parentElement.parentElement.children.length>1)this.parentElement.remove()">Remove question</button></section>
+{% endfor %}</div>
+<button type="button" onclick="let list=document.getElementById('questions'),row=list.firstElementChild.cloneNode(true);row.querySelectorAll('input').forEach(x=>x.value='');list.append(row);row.querySelector('input').focus()">+ Add question</button>
+<button class="cta">Save quiz</button></form></section>{% endblock %}

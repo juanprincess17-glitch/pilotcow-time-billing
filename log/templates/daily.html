@@ -3,7 +3,8 @@
 <div><i><svg viewBox="0 0 24 24"><use href="#bill"/></svg></i><div>Billable<strong>{{team_billable}}</strong></div></div>
 <div><i><svg viewBox="0 0 24 24"><use href="#cal"/></svg></i><div>Non-billable<strong>{{team_internal}}</strong></div></div>
 </div>
-<section class="flush">
+<style>.daily25{display:grid;grid-template-columns:minmax(0,2fr) minmax(270px,1fr);gap:18px;align-items:start}.daily25 progress{margin:6px 0 12px;width:100%;accent-color:#8039a3;height:9px}.daily25 section{min-width:0}@media(max-width:980px){.daily25{grid-template-columns:1fr}}</style>
+<div class="daily25"><section class="flush">
 <div class="flex pad"><div><h2>Employee hours</h2><small>{{logged}} of {{daily_rows|length}} logged time · Running timers excluded</small></div>
 {% if day != today %}<a class="outline" href="?page=Daily">Today</a>{% endif %}</div>
 {% for employee, rows, hours, billable, other in daily_rows %}
@@ -18,7 +19,10 @@
 {% if rows %}{% include 'entries.html' with entries=rows %}{% endif %}
 </details>
 {% empty %}<p class="pad">No employees yet.</p>{% endfor %}
-</section>
+</section><section><h2>Day at a glance</h2>
+<p>{{logs|length}} entries · {{average}} per active employee</p>
+<div class="flex">Billable share <b>{{share}}%</b></div><progress max="100" value="{{share}}"></progress>
+<h3>Client split</h3>{% for c,p,t in breakdown %}<div class="flex">{{c}}<b>{{t}} · {{p}}%</b></div><progress max="100" value="{{p}}"></progress>{% empty %}No hours yet.{% endfor %}</section></div>
 <section class="flush">
 <div class="flex pad"><h2>Time by client</h2><small>{{day|date:"D, M j"}}</small></div>
 <div class="table"><table>

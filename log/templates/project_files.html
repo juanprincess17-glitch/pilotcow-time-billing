@@ -1,6 +1,7 @@
 {% for asset in version.uploads.all %}
+<div style="padding:16px 0;border-bottom:1px solid #ece6f5;overflow-wrap:anywhere"><b>{{asset.name}}</b> · {{asset.size|filesizeformat}}
 {% if asset.role == "clip" %}<video controls playsinline preload="metadata" src="/?page=Trainings&file={{asset.pk}}"></video>{% elif asset.role == "image" %}<img style="max-width:100%" src="/?page=Trainings&file={{asset.pk}}" alt="{{asset.name}}">{% endif %}
-<p><a href="/?page=Trainings&file={{asset.pk}}&download=1">↓ {{asset.name}}</a></p>
+<p>{% if asset.name|lower|slice:"-4:" == ".pdf" %}<a target="_blank" rel="noopener" href="/?page=Trainings&file={{asset.pk}}&preview_pdf=1">Preview PDF ↗</a> · {% endif %}<a href="/?page=Trainings&file={{asset.pk}}&download=1">↓ Download {{asset.name}}</a>{% if asset.name|lower|slice:"-4:" == ".zip" %} · <a href="/?page=Trainings&file={{asset.pk}}&manifest=1" target="_blank" rel="noopener">Preview file list ↗</a>{% endif %}</p></div>
 {% endfor %}
 {% for label,url in version.urls %}<p><a href="{{url}}" rel="noopener noreferrer" target="_blank">{{label}} ↗</a></p>{% endfor %}
 <p class="pre">{{version.notes}}</p>

@@ -77,7 +77,7 @@ def queue(request):
         current=decorate(get_object_or_404(items,pk=request.GET["work"]))
         earlier=[decorate(v) for v in items.filter(lesson=current.lesson,user=current.user,version__lt=current.version)]
         return dict(current=current,earlier=earlier,brief=richtext(current.lesson.content),
-                    references=list(resources(current.lesson.links)))
+                    attachments=current.lesson.files.filter(submission=None,role="resource"),references=list(resources(current.lesson.links)))
     state=request.GET.get("state","")
     term=request.GET.get("search","").strip()
     if term:
@@ -85,7 +85,7 @@ def queue(request):
             Q(user__username__icontains=term)|Q(lesson__title__icontains=term)|Q(lesson__training__title__icontains=term))
     if state:
         items=items.filter(state=state)
-    return dict(states=["For review","Approved","Revision requested"],items=items.order_by("-submitted"),term=term,state=state)
+    return dict(states=["For review","Approved","Revision requested"],items=items.prefetch_related("uploads").order_by("-submitted"),term=term,state=state)
 
 
 @transaction.atomic

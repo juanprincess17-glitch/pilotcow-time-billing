@@ -1,0 +1,9 @@
+<section><h3>{{quiz.title}} · Quiz</h3>
+<p>{{quiz.questions|length}} questions · Pass at {{quiz.passing}}% · {{state.remaining}} of 3 attempts remaining</p>
+{% if state.current %}<p>Last score <b>{{state.current.score}}%</b> · {% if state.passed %}Passed ✓{% else %}Below passing score{% endif %}</p>{% endif %}
+{% if state.remaining and not state.passed %}
+<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}
+<button name="act" value="start_quiz" class="cta">Start quiz</button> This lesson locks until you submit.</form>{% endif %}</section>
+<script>
+if('BroadcastChannel' in window){const activeQuiz=new BroadcastChannel('lesson-{{u.pk}}-{{lesson.pk}}');activeQuiz.onmessage=()=>location.replace('?page=Trainings&course={{course.pk}}&lesson={{lesson.pk}}')}
+addEventListener("pageshow",e=>{if(e.persisted)location.reload()})</script>

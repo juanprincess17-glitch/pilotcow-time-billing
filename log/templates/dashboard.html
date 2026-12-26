@@ -67,3 +67,5 @@
 <section id="recent" class="flush"><div class="flex pad"><h2>Recent entries</h2></div>{% include 'entries.html' %}</section>
 
 {% if u.is_staff %}{% include "recent_edit.html" %}{% endif %}
+
+{% if not u.is_staff %}<section><div class="flex"><h2>My files</h2><div class="actions"><a class="outline" href="?page=Documents#coe">Get my COE ↓</a><a href="?page=Leave">Request leave →</a></div></div>{% for d in recent_docs %}<p><a href="?page=Documents&doc={{d.pk}}">{{d.title}} · {{d.month}}</a>{% if d.requested and not d.signed %} · Signature needed{% endif %}</p>{% endfor %}<a href="?page=Documents">All employee files →</a></section>{% endif %}

@@ -48,6 +48,8 @@ setInterval(async () => {
 </script>
 <h3 style="margin-top:28px">{% if u.is_staff %}Manage tasks and reminders{% else %}My assignments{% endif %}</h3>
 <small>Use the arrows or Move to top to reorder pending tasks, including earlier assignments.{% if manager %} Only tasks you assign are shown here.{% endif %}</small>
+<div class="flex" style="gap:12px;margin:15px 0"><select id="add25" aria-label="Assign a new task to" style="flex:1;min-width:140px">{% for key,name,rows,count,reminder in editors %}<option value="{{key}}">{{name}}</option>{% endfor %}</select>
+<button type="button" class="cta" onclick="const k=document.getElementById('add25').value;document.getElementById('group-'+k).open=true;const box=document.getElementById('new25-'+k);box.open=true;box.querySelector('textarea').focus();box.scrollIntoView({block:'center'})">＋ Add task</button></div>
 {% for key,name,rows,count,reminder in editors %}
 <details id="group-{{key}}" {% if expanded == key %}open{% endif %} style="margin-top:16px;border-top:1px solid #eee6f3;padding-top:14px">
 <summary style="cursor:pointer"><b>{{name}}</b> <span class="pill">{{count}} task{{count|pluralize}}</span>{% if reminder %} <span class="pill green">Reminder</span>{% endif %}</summary>
@@ -63,12 +65,13 @@ setInterval(async () => {
 {% if note.rank > 1 %}<button class="outline" name="action" value="move_first" style="padding:5px 8px;font-size:12px" aria-label="Move task {{note.rank}} to top">Move to top</button>{% endif %}
 {% endif %}</form>
 {% endif %}
-<details {% if note %}id="task-{{note.pk}}"{% endif %} style="scroll-margin-top:90px;flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
-<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
+<details {% if note %}id="task-{{note.pk}}"{% else %}id="new25-{{key}}"{% endif %} style="scroll-margin-top:90px;flex:1;min-width:0;padding:12px;background:#f8f6fc;border-radius:12px" {% if form.errors or not note and not count %}open{% endif %}>
+<summary style="cursor:pointer;overflow-wrap:anywhere">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {% if note.series_key %}↻ {% endif %}{{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</summary>
 {% if note.link %}<a href="{{note.link}}" target="_blank" rel="noopener noreferrer">Open task ↗</a>{% endif %}
 <form method="post" action="?page=Priorities&month={{month}}&priorities={{note_day|date:'Y-m-d'}}">{% csrf_token %}
 {% if note %}<input type="hidden" name="priority_id" value="{{note.pk}}">{% endif %}
 <input type="hidden" name="recipient" value="{{key}}">
+<label style="margin:12px 0;display:block">Task description · {{note.day|default:note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>{% if not note %}<small>One task per line · Each can be completed separately</small>{% endif %}
 <div class="pair" style="margin-top:12px">
 <label>Client (optional){{form.client}}{{form.client.errors}}</label>
 <label>Task link (optional){{form.link}}{{form.link.errors}}</label></div>
@@ -76,7 +79,9 @@ setInterval(async () => {
 <div class="pair" style="margin-top:12px">
 <label>Due date (optional){{form.due_date}}{{form.due_date.errors}}</label>
 <label>Due time (Manila, optional){{form.due_time}}{{form.due_time.errors}}</label></div>
-<label style="margin:12px 0;display:block">Task description · {{note.day|default:note_day|date:"M j, Y"}}{{form.body}}{{form.body.errors}}</label>
+{% if not note %}<div class="pair" style="margin:14px 0"><label>Repeat{{form.repeat}}{{form.repeat.errors}}</label><label>Repeat through{{form.until}}{{form.until.errors}}</label></div>
+<small>The first task starts on {{note_day}}. Repeats keep the same time to deadline, up to one year.</small>
+{% elif note.series_key %}<p>Repeating task · Edits apply to this occurrence only.</p><button class="outline" name="action" value="stop_series" formnovalidate onclick="return confirm('Remove later uncompleted occurrences?')">Stop future repeats</button>{% endif %}
 <div class="actions"><button name="action" value="priority">{% if note %}Save changes{% else %}Add task{% endif %}</button>
 {% if note %}<button class="outline" name="action" value="clear_priority" formnovalidate onclick="return confirm('Remove this task?')">Remove</button>{% endif %}</div>
 </form></details></div>

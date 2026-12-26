@@ -708,6 +708,7 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         rates={(r.month,r.currency):r.units for r in ExchangeRate.objects.all()}
         rate_notes={}
         peso=dict(due=Decimal(0),missing=0,count=0)
+        receivables=[invoice for invoice in receivables if invoice.total>0]
         for invoice in receivables:
             factor=Decimal(1)
             if invoice.currency!="PHP":

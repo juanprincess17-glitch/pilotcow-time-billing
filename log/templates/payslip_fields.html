@@ -1,0 +1,71 @@
+<fieldset hidden disabled id="payBreakdown" style="padding:18px;margin:14px 0;border:1px solid #e0d5ec;border-radius:14px;min-width:0">
+<legend style="font-size:16px;font-weight:700;color:#4c246d">Payslip · PHP</legend>
+<style>
+#payBreakdown .fig25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;background:#f7f3fb;padding:15px;border-radius:10px}
+#payBreakdown .fig25 b{display:block;font-size:18px;color:#4c246d;font-variant-numeric:tabular-nums;margin-top:6px}
+#payBreakdown .fig25 #net25{color:#a81960}
+#payBreakdown .nums25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:0 16px}
+#payBreakdown .nums25 label{margin:8px 0}
+#payBreakdown .nums25 input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+#payBreakdown p{margin:10px 0}
+</style>
+<p id="payStatus25" role="status">Choose an employee and payroll month to load salary and overtime.</p>
+<div class="fig25"><div>Basic Salary<b id="basic25">—</b></div><div>Overtime Pay<b id="overtime25">—</b></div><div>Total pay before deductions<b id="gross25">—</b></div><div>Total deductions<b id="deduct25">0.00</b></div><div>Net pay<b id="net25">—</b></div></div>
+<h3 style="margin-top:18px">Allowance and deductions</h3>
+<small>Use Tax only for a separate tax that is not included in Income Tax. Blank fields count as zero.</small>
+<div class="nums25">{% for key,label in pay_fields %}<label>{{label}}<input type="number" step="0.01" min="0" max="999999999999.99" name="{{key}}" data-money placeholder="0.00"></label>{% endfor %}</div>
+<div class="nums25">
+<label>Department (optional)<input name="department" maxlength="60"></label>
+<label>Pay days (optional)<input type="number" name="pay_days" min="0" max="31"></label>
+<label>Payment method<select name="payment_method"><option value="">Unspecified</option>{% for m in methods %}<option>{{m}}</option>{% endfor %}</select></label>
+</div>
+<p>Days worked count dates with logged time. Leave days count approved calendar days. These entries apply to this payslip only.</p>
+<button type="submit" name="action" value="preview_pay" class="outline" formtarget="_blank">Preview payslip PDF</button>
+</fieldset>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+ const box=document.getElementById('payBreakdown'), f=box.form, fields=f.elements;
+ const output=(id,text)=>document.getElementById(id).textContent=text;
+ const preview=box.querySelector('[value=preview_pay]'),issue=f.querySelector('[value=issue]');
+ const status=text=>output('payStatus25',text);
+ const fmt=n=>(n/100).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const cents=v=>Math.round(Number(v||0)*100);
+ let payroll=null,version=0;
+ function recalc(){
+   const deductions=Array.from(box.querySelectorAll('[data-money]')).filter(x=>x.name!=='allowance').reduce((a,x)=>a+cents(x.value),0);
+   output('deduct25',fmt(deductions));
+   preview.disabled=issue.disabled=!payroll;
+   if(!payroll){for(const key of ['basic25','overtime25','gross25','net25'])output(key,'—');return}
+   const base=cents(payroll.base),bonus=cents(payroll.bonus),gross=base+bonus+cents(fields.allowance.value);
+   output('basic25',fmt(base));output('overtime25',fmt(bonus));output('gross25',fmt(gross));
+   preview.disabled=issue.disabled=gross<deductions;
+   output('net25',gross<deductions?'Check deductions':fmt(gross-deductions));
+ }
+ async function refresh(){
+   const v=++version;
+   const active=(fields.template.selectedOptions[0]?.dataset.kind||fields.kind.value)==='Payslip';
+   box.hidden=box.disabled=!active;
+   output('textLabel25',active?'Optional note for the employee file (outside the PDF)':'Document text');
+   if(!active){issue.disabled=false;return}
+   payroll=null;recalc();
+   if(!fields.employee.value||!fields.month.value){status('Choose an employee and payroll month to load salary and overtime.');return}
+   status('Loading approved payroll…');
+   try {
+     const q=new URLSearchParams({page:'Documents',pay_data:'1',employee:fields.employee.value,month:fields.month.value});
+     const res=await fetch('/?'+q),data=await res.json();
+     if(v!==version)return;
+     if(data.error){status(data.error);return}
+     payroll=data;status('Approved payroll · '+data.hours+' billable time');recalc();
+   } catch {if(v===version)status('Could not load payroll. Check the month and try again.')}
+ }
+ box.addEventListener('input',recalc);
+ f.addEventListener('change',e=>{
+   if(['employee','month'].includes(e.target.name)){
+     box.querySelectorAll('input,select').forEach(x=>x.value='');
+     if(fields.title.value.startsWith('Payslip · '))fields.title.value='Payslip · '+fields.month.value;
+   }
+   if(['kind','template','month','employee'].includes(e.target.name))refresh();
+ });
+ refresh();
+});
+</script>

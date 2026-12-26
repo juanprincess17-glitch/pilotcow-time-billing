@@ -5,7 +5,7 @@
 <b class="tile-category">{{row.course.category}}</b></div>
 <div class="tile-content">
 <h3>{{row.course}}</h3>
-<small>{% if row.projects %}{{row.lesson_count}} lesson{{row.lesson_count|pluralize}} · {{row.projects}} project{{row.projects|pluralize}}{% else %}{{row.total}} lesson{{row.total|pluralize}}{% endif %} · {{row.seconds|video_time}} {% if row.completed %} · Completed {{row.completed|date:"M j, Y"}}{% elif row.assignment.due %} · <span tabindex="0" class="tip24 {% if row.days < 0 %}late24{% endif %}">{% if row.days < 0 %}Overdue{% else %}Due{% endif %} {{row.assignment.due|date:"M j"}}<span>{% if row.days < 0 %}Overdue since {{row.assignment.due}}{% elif row.days == 0 %}Due today{% else %}{{row.days}} day{{row.days|pluralize}} left{% endif %}</span></span>{% endif %}</small>
+<small>📖 {{row.lesson_count}} lesson{{row.lesson_count|pluralize}} · 📁 {{row.projects}} project{{row.projects|pluralize}} · {{row.seconds|video_time}} {% if row.completed %} · Completed {{row.completed|date:"M j, Y"}}{% elif row.assignment.due %} · <span tabindex="0" class="tip24 {% if row.days < 0 %}late24{% endif %}">{% if row.days < 0 %}Overdue{% else %}Due{% endif %} {{row.assignment.due|date:"M j"}}<span>{% if row.days < 0 %}Overdue since {{row.assignment.due}}{% elif row.days == 0 %}Due today{% else %}{{row.days}} day{{row.days|pluralize}} left{% endif %}</span></span>{% endif %}</small>
 {% if arranging %}
 <input type="hidden" name="ordered" value="{{row.course.id}}">
 <div class="tile-actions"><b>⠿ Move</b><button type="button" data-shift="-1">← Earlier</button><button type="button" data-shift="1">Later →</button></div>

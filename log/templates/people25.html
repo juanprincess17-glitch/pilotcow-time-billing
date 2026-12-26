@@ -1,0 +1,48 @@
+{% extends "base.html" %}{% block content %}
+<style>.staff25 label{display:block;margin:14px 0}.staff25 textarea{width:100%;font:inherit}.staff25 summary{cursor:pointer;font-weight:650}.staff25 .pair25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:18px}.staff25 .flex{gap:14px;flex-wrap:wrap}.staff25 .line25{border-top:1px solid #eee9f6;padding:15px 0}</style>
+<div class="staff25"><h1>{{page_title}}</h1>
+{% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}
+{% if page == "Leave" %}
+{% if not staff %}<section><h2>New request</h2><form method="post">{% csrf_token %}
+<div class="pair25"><label>Type<select name="kind"><option>Vacation</option><option>Sick leave</option><option>Emergency</option><option>Unpaid</option><option>Other</option></select></label>
+<label>From<input type="date" name="start" required></label><label>Through<input type="date" name="end" required></label></div>
+<label>Note to admin<textarea name="reason" maxlength="800"></textarea></label><button class="cta">Request leave</button></form></section>{% endif %}
+{% for item in requests %}<section><div class="flex"><b>{{item.employee.get_full_name|default:item.employee.username}} · {{item.kind}}</b><span class="pill {{item.status}}">{{item.status}}</span></div>
+<p>{{item.start}} – {{item.end}}</p><p>{{item.reason}}</p>
+{% if item.letter_id %}<p><a class="outline" href="?page=Documents&doc={{item.letter_id}}&download">Download approved leave letter ↓</a></p>
+{% elif staff and item.status == 'Approved' and item.reviewer_id %}<form method="post">{% csrf_token %}<input type="hidden" name="item" value="{{item.pk}}"><button name="action" value="past_letter">Create approval letter</button></form>{% endif %}
+{% if item.decided %}<small>{{item.reviewer}} · {{item.decided}} · {{item.response}}</small>
+{% elif staff %}<form method="post">{% csrf_token %}<input type="hidden" name="item" value="{{item.pk}}"><label>Reply<input name="response" maxlength="500"></label>
+<button name="decision" value="Approved" class="cta">Approve &amp; issue letter</button> <button name="decision" value="Rejected">Reject</button></form>{% endif %}</section>{% empty %}<section>No requests yet.</section>{% endfor %}
+{% elif doc %}<a href="?page=Documents">← All files</a>
+<section><h2>{{doc.title}}</h2><small>{{doc.kind}} · {{doc.month}} · {{payload.employee}} · Issued by {{payload.issued_by}}</small>
+<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin:24px 0">{{payload.body}}</div>
+{% if payload.file %}<p><a href="?page=Documents&doc={{doc.pk}}&download&original">Download original PDF ↓</a></p>{% endif %}
+{% if doc.signed %}<h3>Signed by {{payload.signature}} · {{doc.signed}}</h3>
+{% elif doc.requested %}<p>Awaiting signature</p>{% if u == doc.employee %}
+<form method="post">{% csrf_token %}<input name="document" type="hidden" value="{{doc.pk}}">
+<label><input type="checkbox" name="accept" value="yes" required> I have read and agree to this document and any attached PDF. I consent to signing electronically.</label>
+<label>Type your name exactly as shown · {{viewer}}<input name="signature" required></label>
+<label>Confirm your account password<input type="password" name="password" required autocomplete="current-password"></label>
+<button name="action" value="sign" class="cta">Sign document</button></form>{% endif %}{% endif %}
+<p><a href="?page=Documents&doc={{doc.pk}}&download">Download {% if doc.signed %}signed {% endif %}{% if payload.payslip %}payslip PDF{% elif payload.file %}record{% else %}document{% endif %} ↓</a></p></section>
+{% else %}
+{% include "letter_tools.html" %}
+{% if staff %}<section><details><summary>＋ Create reusable template</summary><form method="post">{% csrf_token %}
+<div class="pair25"><label>Title<input name="title" maxlength="140" required></label><label>Type<select name="kind">{% for k in kinds %}<option>{{k}}</option>{% endfor %}</select></label></div>
+<label>Template text<textarea name="body" rows="7" required placeholder="This certifies that {employee} is employed by PilotCow as {role}."></textarea></label><button name="action" value="template">Save template</button></form></details>
+<p>Use {employee}, {email}, {role}, {start_date}, {date} and {month}. Approved payroll fields are {hours}, {base}, {overtime} and {pay} in PHP.</p></section>
+<section id="issue26"><details {% if incoming or error %}open{% endif %}><summary>{% if incoming %}Prepare {{incoming.kind}} · {{incoming.employee.get_full_name}} · {{incoming.month}}{% else %}＋ Issue an employee file{% endif %}</summary><form method="post" enctype="multipart/form-data" onsubmit="return event.submitter?.value==='preview_pay'||confirm('Issue this file to the selected employee now?')">{% csrf_token %}
+{% if incoming %}<p>{{incoming.note}}</p><input type="hidden" name="file_request" value="{{incoming.pk}}"><input type="hidden" name="employee" value="{{incoming.employee_id}}"><input type="hidden" name="month" value="{{incoming.month}}"><input type="hidden" name="kind" value="{{incoming.kind}}"><div class="pair25">{% else %}
+<div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
+<label>Payroll month<input type="month" name="month" value="{{month}}" required></label>
+{% endif %}<label>Template<select name="template" onchange="if(this.value){const opt=this.selectedOptions[0];this.form.elements.kind.value=opt.dataset.kind;this.form.elements.body.value=opt.dataset.text;this.form.elements.title.value=opt.textContent}"><option value="">Custom document</option>{% for t in templates %}<option {% if suggested == t %}selected{% endif %} data-kind="{{t.kind}}" data-text="{{t.body}}" value="{{t.pk}}">{{t.title}}</option>{% endfor %}</select></label>
+{% if not incoming %}<label>Type (set by template if selected)<select name="kind">{% for k in kinds %}<option>{{k}}</option>{% endfor %}</select></label>
+{% endif %}<label>Title<input name="title" maxlength="140" value="{% if suggested %}{{suggested.title}}{% elif incoming %}{{incoming.kind}} · {{incoming.month}}{% endif %}"></label><label>Optional PDF · 8 MB max<input type="file" name="pdf" accept=".pdf"></label></div>
+{% if not incoming %}<div class="actions"><button type="button" onclick="fillStaff25(this,'Payslip','')">Use payslip format</button>
+<button type="button" onclick="fillStaff25(this,'COE','Issued {date}\n\nThis certifies that {employee} is employed by PilotCow as {role}.')">Use COE format</button></div>
+<script>function fillStaff25(btn,kind,text){const e=btn.form.elements;if(e.body.value&&!confirm('Replace document text?'))return;e.template.value='';e.kind.value=kind;e.title.value=kind+' · '+e.month.value;e.body.value=text;e.kind.dispatchEvent(new Event('change',{bubbles:true}))}</script>
+{% endif %}{% include "payslip_fields.html" %}
+<label><span id="textLabel25">Document text</span><textarea name="body" rows="6" maxlength="50000" placeholder="Enter text or choose a template">{{suggested_body}}</textarea></label>
+<label><input type="checkbox" name="request"> Request signature · Automatic for contracts</label><button name="action" value="issue" class="cta">Issue document</button></form></details></section>{% endif %}
+<section><h2>Files</h2>{% for d in docs %}<div class="flex line25"><div><a href="?page=Documents&doc={{d.pk}}">{{d.title}}</a><small>{{d.employee.get_full_name|default:d.employee.username}} · {{d.kind}} · {{d.created|date:"M j, Y"}}</small></div>{% if d.generation_key or d.kind == "Payslip" and not d.requested %}<a class="outline" href="?page=Documents&doc={{d.pk}}&download">Download PDF ↓</a>{% else %}<b>{% if d.signed %}Signed ✓{% elif d.requested %}Awaiting signature{% else %}Issued{% endif %}</b>{% endif %}</div>{% empty %}No files issued yet.{% endfor %}</section>{% endif %}</div>{% endblock %}

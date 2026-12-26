@@ -53,7 +53,7 @@ document.querySelector('#quick').onsubmit=async function(e){
 {% for l in info.lessons %}<form draggable="true" data-id="{{l.pk}}" class="lr stripe" method="post" action="{{edit}}&lesson={{l.id}}">{% csrf_token %}<input type="hidden" name="act" value="move">
 <b style="cursor:grab">⠿ {{forloop.counter}}</b><div class="wide">{{l.title}} {% if l.restricted %}<span class="tag">Selected employees</span>{% endif %}<small>{{l.get_kind_display}} · {{l.duration_seconds|video_time}}</small></div>
 {% if not forloop.first %}<button name="step" value="up">↑</button>{% endif %}{% if not forloop.last %}<button name="step" value="down">↓</button>{% endif %}
-<a href="{{edit}}&lesson={{l.id}}">{% if l.kind == "Project" or lesson.kind == "Project" %}Edit project{% else %}Edit lesson{% endif %}</a><a href="{{mine}}&course={{course.id}}&lesson={{l.id}}&preview">Preview</a></form>{% empty %}Add your first lesson to publish this training.{% endfor %}</div>
+{% if l.kind != "Project" %}<a href="{{edit}}&lesson={{l.id}}&quiz=1">{% if l.quiz %}Edit quiz{% else %}+ Quiz{% endif %}</a>{% endif %}<a href="{{edit}}&lesson={{l.id}}">{% if l.kind == "Project" or lesson.kind == "Project" %}Edit project{% else %}Edit lesson{% endif %}</a><a href="{{mine}}&course={{course.id}}&lesson={{l.id}}&preview">Preview</a></form>{% empty %}Add your first lesson to publish this training.{% endfor %}</div>
 <script>
 (()=>{
 const list=document.querySelector('#outline24'), form=document.querySelector('#order24');
@@ -85,7 +85,7 @@ for(const row of list.children){
 {% if project_mode %}<label>Project deadline (optional)</label>{{form.project_due}}
 <div class="soft"><b>Completion settings</b><label>{{form.optional}} Optional project</label><label>{{form.gate}} Require approval before later lessons</label>
 <label>{{form.revisions}} Allow revised submissions</label><small>Required projects count toward completion only after approval.</small></div>{% endif %}
-<div id="provider"><label>Video URL</label>{{form.url}}<small>ClickUp opens in a new tab. Upload an MP4 for playback here.</small></div>
+<div id="provider"><label>Video URL</label><a href="?page=Transcripts" target="_blank" rel="noopener">Generate a transcript ↗</a>{{form.url}}<small>ClickUp opens in a new tab. Upload an MP4 for playback here.</small></div>
 <div id="mp"><label>Upload MP4 · up to 80 MB</label><input name="video" type="file" accept="video/mp4"></div>
 <div id="photo"><label>Featured image · optional</label><input name="image" type="file" accept="image/jpeg,image/png,image/webp"></div>
 {% for f in shared_files %}{% if f.role != "resource" and f.role != "clip" %}<label><input type="checkbox" name="remove" value="{{f.id}}"> Remove {{f.name}}</label>{% endif %}{% endfor %}
@@ -110,7 +110,7 @@ panel.addEventListener('change',show);show()})();
 </script></section><section id="single-duration"><h3>Estimated duration</h3>{{form.minutes.as_hidden}}
 <div class="lr"><label class="wide" style="flex-basis:72px">Hours<input id="durationHours" type="number" min="0" max="99999"></label>
 <label class="wide" style="flex-basis:72px">Minutes<input id="durationMinutes" type="number" min="0" max="59"></label></div><small id="estimate">Editable. Reading time uses 200 words per minute. For videos, enter minutes if detection is unavailable.</small><div id="yt"></div></section>
-<section><h3>Resource files</h3><input type="file" name="resource" multiple><small>Up to 10 MB per file</small>
+<section><h3>Resource files · Included with lesson or project instructions</h3><input type="file" name="resource" multiple><small>Up to 10 MB per file</small>
 {% for f in shared_files %}{% if f.role == "resource" %}<label><input type="checkbox" name="remove" value="{{f.id}}"> Remove {{f.name}}</label>{% endif %}{% endfor %}</section>
 <section><h3>Useful links</h3><small>One per line, e.g. Brand guide | https://example.com</small>{{form.links}}</section>
 <div class="lr"><button type="submit">Save {% if project_mode %}project{% else %}lesson{% endif %}</button><button class="cta" name="view" value="1">Save &amp; view →</button></div></div></div></form>
@@ -189,19 +189,21 @@ url.onchange=()=>{
 {% if enrollment.instructions %}<div class="ql-editor formatted soft">{{instructions_html}}</div>{% endif %}
 <div class="pair"><section>
 {% if lesson %}<div class="lr"><h2 class="wide">{{lesson.title}}</h2>{% if staff %}<a href="{{edit}}&lesson={{lesson.pk}}">Edit lesson ↗</a>{% endif %}</div><p>{{lesson.get_kind_display}} · {{lesson.duration_seconds|video_time}}</p>
-{% if not staff and not preview %}<small id="learning-note" data-id="{{lesson.pk}}" data-kind="{{lesson.kind}}" data-token="{{csrf_token}}">Admins can see your current lesson, playback status and active training time. This does not log payroll hours.</small><script defer src="/static/training/observe20.js"></script>{% endif %}
+{% if not preview %}<small id="learning-note" data-id="{{lesson.pk}}" data-kind="{{lesson.kind}}" data-token="{{csrf_token}}">Admins can see your current lesson, playback status and active training time. This does not log payroll hours.</small><script defer src="/static/training/observe20.js?v=25"></script>{% endif %}
 {% for file in assets %}{% if file.role == "image" %}<img alt="{{lesson.title}}" src="{{mine}}&file={{file.id}}">{% elif file.role == "video" %}<video controls playsinline preload="metadata" src="{{mine}}&file={{file.id}}"></video>{% endif %}{% endfor %}
 {% if video_id %}<iframe allowfullscreen title="{{lesson.title}}" src="https://www.youtube-nocookie.com/embed/{{video_id}}?enablejsapi=1"></iframe>{% endif %}
 {% if lesson.url %}<p><a href="{{lesson.url}}" target="_blank" rel="noopener">Open in {{lesson.kind}} ↗</a></p>{% endif %}
 <div class="ql-editor formatted">{{content}}</div>
 {% if lesson.kind == "Project" %}
+{% for file in assets %}{% if file.role == "resource" %}<p><a href="{{mine}}&file={{file.id}}">↓ Project resource · {{file.name}}</a></p>{% endif %}{% endfor %}
 <p class="soft">{% if lesson.optional %}Optional project{% else %}Approval required{% endif %}{% if lesson.project_due %} · Due {{lesson.project_due}}{% endif %}{% if lesson.gate %} · Approval unlocks later lessons{% endif %}</p>
 {% else %}{% if lesson.kind == "Series" %}{% include "series_reader.html" %}{% endif %}
+{% if quiz and not preview %}{% include "quiz_start.html" %}{% endif %}
 {% if not preview %}{% if lesson.finished %}<p class="tag">✓ Lesson complete</p>{% if info.next %}<a href="{{mine}}&course={{course.pk}}">Continue training →</a>{% else %}<h3>Great work! You finished this training.</h3>{% endif %}
 {% elif lesson.kind != "Series" %}<form method="post" action="{{mine}}&course={{course.pk}}&lesson={{lesson.pk}}">{% csrf_token %}<br><button name="act" value="done" class="cta">✓ Mark lesson complete</button></form>{% endif %}{% endif %}
 {% endif %}{% else %}No lessons yet.{% endif %}</section>
 <div>{% if lesson.kind == "Project" and not preview %}{% include "project_submit.html" %}{% endif %}<section><h3>{{info.count}} of {{info.total}} {% if info.projects %}required items{% else %}lessons{% endif %} complete · {{info.percent}}%</h3><progress max="100" style="width:100%" aria-label="Training progress" value="{{info.percent}}"></progress>
-{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}>{% if l.locked %}🔒 {{l.title}} · Awaiting project approval{% else %}<a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{{forloop.counter}}. {% if l.kind == "Project" %}Project · {% endif %}{{l.title}} · {{l.duration_seconds|video_time}} {% if l.video_count %}· {{l.percent}}%{% endif %} {% if l.finished %}✓{% endif %}</a>{% endif %}</p>{% endfor %}</section>
+{% for l in info.lessons %}<p {% if l == lesson %}class="current"{% endif %}>{% if l.locked %}🔒 {{l.title}} · Awaiting project approval{% else %}<a href="{{mine}}&course={{course.id}}&lesson={{l.pk}}{% if preview %}&preview{% endif %}">{% if l.kind == "Project" %}📁 Project · {% elif l.kind == "Reading" %}📖 {% else %}▶ {% endif %}{{forloop.counter}}. {{l.title}} · {{l.duration_seconds|video_time}} {% if l.video_count %}· {{l.percent}}%{% endif %} {% if l.finished %}✓{% endif %}</a>{% endif %}</p>{% endfor %}</section>
 {% for file in assets %}{% if file.role == "resource" %}<p><a href="{{mine}}&file={{file.id}}">↓ {{file.name}}</a></p>{% endif %}{% endfor %}
 {% for label,url in links %}<p><a href="{{url}}" target="_blank" rel="noopener noreferrer">{{label}} ↗</a></p>{% endfor %}</div></div>
 {% else %}

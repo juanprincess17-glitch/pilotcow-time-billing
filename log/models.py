@@ -201,7 +201,7 @@ class Invoice(m.Model):
 
     @property
     def state(self):
-        return "Draft" if not self.number else "Paid" if self.paid_at else "Partial" if self.installments else "Pending"
+        return "Draft" if not self.number else "No balance" if self.total==0 else "Paid" if self.paid_at else "Partial" if self.installments else "Pending"
 
     @property
     def balance(self):
@@ -224,7 +224,7 @@ class Invoice(m.Model):
 
     @property
     def subtotal(self):
-        return money(sum(l.amount for l in self.line_set.all()), self.currency)
+        return money(sum(l.amount for l in self.line_set.all() if not l.excluded), self.currency)
 
     @property
     def taxes(self):
@@ -240,6 +240,7 @@ class Invoice(m.Model):
 
 
 class Line(m.Model):
+    excluded = m.BooleanField(default=False)
     invoice = m.ForeignKey(Invoice, on_delete=m.CASCADE)
     entry = m.OneToOneField(Entry, null=True, on_delete=m.PROTECT)
     description = m.CharField(max_length=400)
@@ -266,6 +267,10 @@ class Preferences(m.Model):
 
 
 class Profile(m.Model):
+    official_position = m.CharField(max_length=100,blank=True)
+    employment_start = m.DateField(null=True,blank=True)
+    honorific = m.CharField(max_length=8,blank=True)
+    verified_by = m.ForeignKey(User,on_delete=m.SET_NULL,null=True,related_name="verified_records")
     daily_hours = m.PositiveSmallIntegerField(null=True, blank=True)
     is_manager = m.BooleanField(default=False)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
@@ -305,6 +310,7 @@ class RunningTimer(m.Model):
 
 
 class Priority(m.Model):
+    series_key = m.CharField(max_length=36,blank=True,default="")
     notified_at = m.DateTimeField(null=True, default=notice_time.now)
     due_date = m.DateField(null=True, blank=True)
     due_time = m.TimeField(null=True, blank=True)
@@ -646,6 +652,7 @@ class VideoDone(m.Model):
 
 
 class LearningPresence(m.Model):
+    clip = m.PositiveIntegerField(default=0)
     user = m.OneToOneField(User, on_delete=m.CASCADE)
     lesson = m.ForeignKey(Lesson, on_delete=m.CASCADE)
     tab = m.CharField(max_length=48)
@@ -669,3 +676,87 @@ class NotificationRead(m.Model):
 
     class Meta:
         unique_together = ("user", "token")
+
+
+class Quiz(m.Model):
+    lesson=m.OneToOneField(Lesson,on_delete=m.CASCADE)
+    title=m.CharField(max_length=160)
+    passing=m.PositiveSmallIntegerField(default=80)
+    questions=m.JSONField()
+
+
+class Attempt(m.Model):
+    quiz=m.ForeignKey(Quiz,on_delete=m.CASCADE)
+    user=m.ForeignKey(User,on_delete=m.CASCADE)
+    number=m.PositiveSmallIntegerField()
+    started=m.DateTimeField(auto_now_add=True)
+    submitted=m.DateTimeField(null=True)
+    answers=m.JSONField(default=list)
+    score=m.PositiveSmallIntegerField(null=True)
+
+    class Meta:
+        unique_together=("quiz","user","number")
+
+
+class WatchDay(m.Model):
+    user=m.ForeignKey(User,on_delete=m.CASCADE)
+    lesson=m.ForeignKey(Lesson,on_delete=m.CASCADE)
+    clip=m.PositiveIntegerField(default=0)
+    title=m.CharField(max_length=180)
+    day=m.DateField()
+    seconds=m.PositiveIntegerField(default=0)
+    duration=m.PositiveIntegerField(default=0)
+    ended=m.BooleanField(default=False)
+
+    class Meta:
+        unique_together=("user","lesson","clip","day")
+
+
+class StaffTemplate(m.Model):
+    kind=m.CharField(max_length=30)
+    title=m.CharField(max_length=140)
+    body=m.TextField()
+
+
+class StaffDocument(m.Model):
+    generation_key = m.CharField(max_length=64, null=True, unique=True)
+    employee=m.ForeignKey(User,on_delete=m.PROTECT,related_name="staff_docs")
+    issuer=m.ForeignKey(User,on_delete=m.PROTECT)
+    kind=m.CharField(max_length=30)
+    title=m.CharField(max_length=140)
+    month=m.CharField(max_length=7)
+    encrypted=m.BinaryField()
+    created=m.DateTimeField(auto_now_add=True)
+    requested=m.BooleanField(default=False)
+    signed=m.DateTimeField(null=True)
+
+
+class LeaveRequest(m.Model):
+    letter = m.OneToOneField(StaffDocument,null=True,on_delete=m.PROTECT)
+    employee=m.ForeignKey(User,on_delete=m.PROTECT)
+    start=m.DateField()
+    end=m.DateField()
+    kind=m.CharField(max_length=40)
+    reason=m.CharField(max_length=800,blank=True)
+    status=m.CharField(max_length=12,default="Pending")
+    response=m.CharField(max_length=500,blank=True)
+    reviewer=m.ForeignKey(User,on_delete=m.PROTECT,null=True,related_name="leave_decisions")
+    decided=m.DateTimeField(null=True)
+
+
+class LetterSettings(m.Model):
+    company = m.CharField(max_length=120, default="PilotCow Animation Studio")
+    location = m.CharField(max_length=120, default="Cabatuan, Isabela, Philippines")
+    signatory = m.CharField(max_length=100, default="Princess Marie Juan")
+    designation = m.CharField(max_length=80, default="Founder/CEO")
+    encrypted = m.BinaryField(default=bytes, blank=True)
+
+
+class FileRequest(m.Model):
+    employee = m.ForeignKey(User, on_delete=m.PROTECT)
+    kind = m.CharField(max_length=30)
+    month = m.CharField(max_length=7)
+    created = m.DateTimeField(auto_now_add=True)
+    note = m.CharField(max_length=300, blank=True)
+    document = m.OneToOneField(StaffDocument, null=True, on_delete=m.PROTECT)
+    declined = m.BooleanField(default=False)

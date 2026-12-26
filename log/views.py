@@ -138,12 +138,44 @@ def task_progress(day, today, recipients, assignments):
             "note_day": day, "local_day": today}
 
 
+def occurrence_days(start,mode,end):
+    import calendar
+    yield start
+    if not mode:
+        return
+    day=start
+    while day<end:
+        if mode=="monthly":
+            year=day.year+(day.month==12)
+            month=day.month%12+1
+            if year>9999:
+                return
+            day=date(year,month,min(start.day,calendar.monthrange(year,month)[1]))
+        else:
+            step=7 if mode=="weekly" else 1
+            if (end-day).days<step:
+                return
+            day+=timedelta(days=step)
+        if day<=end and (mode!="weekdays" or day.weekday()<5):
+            yield day
+
+
 class PriorityForm(forms.Form):
+    repeat=forms.ChoiceField(required=False,choices=[("","Once"),("daily","Daily"),("weekdays","Weekdays"),("weekly","Weekly"),("monthly","Monthly")])
+    until=forms.DateField(required=False,widget=forms.DateInput(attrs={"type":"date"}))
     due_date = forms.DateField(required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type":"date"}))
     due_time = forms.TimeField(required=False, widget=forms.TimeInput(format="%H:%M", attrs={"type":"time"}))
 
     def clean(self):
         data = super().clean()
+        if data.get("repeat"):
+            end=data.get("until")
+            if not end or not 1<=(end-self.start_day).days<=366:
+                self.add_error("until","Choose an end within one year after the first assignment.")
+            elif (data.get("due_date") or self.start_day).toordinal()+(end-self.start_day).days>date.max.toordinal():
+                self.add_error("until","Select an earlier end date.")
+            elif len(data.get("body","").splitlines())>20:
+                self.add_error("body","Schedule up to 20 recurring tasks at a time.")
         if data.get("due_time") and not data.get("due_date"):
             self.add_error("due_date", "Choose a date for the deadline.")
         if data.get("due_date") and data["due_date"] < self.start_day:
@@ -230,7 +262,7 @@ def retainer_month():
 
 def eligible(c, month):
     return Entry.objects.filter(
-        sheet__status="Approved", sheet__month=month, client=c, billable=True, line=None
+        Q(sheet__status="Approved") | Q(sheet__owner__is_staff=True), sheet__month=month, client=c, billable=True, line=None
     ).filter(~retainer_month()).order_by("date", "pk")
 
 
@@ -293,6 +325,7 @@ def change(r, month, clients):
         return timer.start(r, entry)
     if action == "log":
         old = get(Entry, pk=int(p["id"]), sheet__owner=u) if p.get("id") else None
+        check(not old or not hasattr(old,"line"),"This entry is reserved by an invoice.")
         before = (
             f"{old.date} {old.client} {old.task} {old.time} billable={old.billable} {old.link}"
             if old
@@ -457,9 +490,9 @@ def change(r, month, clients):
                 "Set a positive hourly rate.",
             )
             check(
-                not old or old == c.method or {old, c.method} == {"Hourly", "Flat fee"}
+                not old or old == c.method or (old=="Hourly" and c.method=="Internal") or {old, c.method} == {"Hourly", "Flat fee"}
                 or not c.entry_set.exists(),
-                "Clients with logged time cannot switch to or from Internal billing.",
+                "Only hourly clients with logged time can switch to Internal.",
             )
             check(
                 c.hour_limit is None or c.hour_limit > 0,
@@ -522,7 +555,7 @@ def change(r, month, clients):
                 check(0<len(amounts)==len(descriptions)<=100,"Enter 1 to 100 items.")
                 for description,amount in zip(descriptions,amounts):
                     line=validate(LineForm({"description":description,"rate":amount}))
-                    check(line.rate>0 and line.rate==money(line.rate,c.currency),"Check the amount and currency precision.")
+                    check(line.rate>=0 and line.rate==money(line.rate,c.currency),"Check the amount and currency precision.")
                     line.invoice=inv
                     line.save()
             elif c.method == "Hourly":
@@ -589,9 +622,7 @@ def change(r, month, clients):
                         setattr(inv, field, amount)
                 check(0 <= inv.tax <= 100, "Enter a tax percentage between 0 and 100.")
                 for l in inv.line_set.all():
-                    if p.get(f"exclude{l.pk}") and l.entry_id:
-                        l.delete()
-                        continue
+                    l.excluded = bool(p.get(f"exclude{l.pk}"))
                     line = validate(LineForm(p, prefix=str(l.pk), instance=l))
                     check(line.rate >= 0, "Rates must be nonnegative.")
                     line.save()
@@ -606,7 +637,8 @@ def change(r, month, clients):
                     inv.currency == inv.client.currency,
                     "Update the draft currency before finalizing.",
                 )
-                check(inv.net_receipt > 0, "Save a positive amount before finalizing.")
+                check(inv.net_receipt >= 0, "Fees cannot exceed the invoice total.")
+                inv.line_set.filter(excluded=True).delete()
                 inv.number = inv.reference
             inv.save()
             return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
@@ -660,7 +692,7 @@ def home(r):
             today = business.localday()
     from . import trainings
     nav.extend(trainings.ADMIN if u.is_staff else ["Trainings"])
-    nav.append("Profile")
+    nav.extend(["Documents","Leave","Profile"])
     if page not in nav:
         raise PermissionDenied
     if u.is_staff:
@@ -671,15 +703,20 @@ def home(r):
             ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
                          ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
             ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
-                           ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities")]),
+                           ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities"),
+                           ("Documents","Employee documents","Worksheets"),("Leave","Leave requests","cal")]),
         ]
         admin_groups.append(("Trainings", [(k,v,"Trainings") for k,v in trainings.ADMIN.items()]))
         if finance_access:
             admin_groups.append(("Business finance", business.LINKS))
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
+    if page in ("Documents","Leave"):
+        from . import people25
+        return people25.screen(r,page,nav,admin_groups if u.is_staff else None)
     if page in trainings.ADMIN:
         return trainings.screen(r, page, nav, admin_groups if u.is_staff else None)
     if page == "Dashboard" and not u.is_staff:
+        recent_docs=u.staff_docs.order_by("-created")[:3]
         learning = trainings.pending(u)
     if u.is_staff and page in ("Dashboard", "Activity"):
         from .activity import snapshot, MANILA
@@ -737,7 +774,12 @@ def home(r):
             if employee.is_active or rows:
                 daily_rows.append((employee, rows, *split_time(rows)))
         team_total, team_billable, team_internal = split_time(logs)
+        total_minutes=sum(e.minutes for e in logs)
+        share=round(100*sum(e.minutes for e in logs if e.billable)/total_minutes) if total_minutes else 0
         logged = len(grouped)
+        average=duration(round(total_minutes/logged)) if logged else "—"
+        breakdown=[(client,round(100*sum(e.minutes for e in rows)/total_minutes) if total_minutes else 0,split_time(rows)[0]) for client,rows in by_client.items()]
+        breakdown.sort(key=lambda item:-item[1])
         return render(r, "home.html", locals())
     try:
         first = datetime.strptime(
@@ -919,13 +961,19 @@ def home(r):
                             Priority.objects.bulk_update(changed, ["position"])
                     return redirect(f"/?page=Priorities&month={month}&priorities={note_day}&show={target}#group-{target}")
                 submitted = PriorityForm(recipient, r.POST, actor=u, start_day=task.day if task else note_day, auto_id=f"task_{target}_{task_id}_%s")
-                if action == "clear_priority" and task:
+                if action=="stop_series" and task and task.series_key:
+                    Priority.objects.filter(series_key=task.series_key,assigned_by=task.assigned_by,
+                        recipient=recipient,day__gt=max(task.day,local_day),prioritydone__isnull=True).delete()
+                    messages.success(r,"Future uncompleted occurrences removed.")
+                elif action == "clear_priority" and task:
                     task.delete()
                     messages.success(r, "Task removed.")
                 elif action != "priority":
                     raise Http404
                 elif submitted.is_valid():
                     values = submitted.cleaned_data
+                    mode=values.pop("repeat")
+                    until=values.pop("until")
                     lines = [v.strip() for v in values.pop("body").splitlines() if v.strip()]
                     with transaction.atomic():
                         if task:
@@ -942,7 +990,13 @@ def home(r):
                                     employee_id__in=marked.filter(task_key=new_key).values("employee_id")
                                 ).update(task_key=new_key)
                         for line in lines:
-                            Priority.objects.create(day=note_day, recipient=recipient, body=line, assigned_by=u, **values)
+                            from uuid import uuid4
+                            key=str(uuid4()) if mode else ""
+                            for scheduled in occurrence_days(note_day,mode,until):
+                                copy=dict(values)
+                                if copy.get("due_date"):
+                                    copy["due_date"]+=scheduled-note_day
+                                Priority.objects.create(day=scheduled,recipient=recipient,body=line,assigned_by=u,series_key=key,**copy)
                     messages.success(r, "Priorities saved.")
                 else:
                     invalid = (recipient, task)
@@ -1071,7 +1125,7 @@ def home(r):
                 employee_form = team.EmployeeForm(r.POST, instance=person)
                 if employee_form.is_valid():
                     with transaction.atomic():
-                        team.save_employee(employee_form)
+                        team.save_employee(employee_form,u)
                     messages.success(r, "Employee saved.")
                     return redirect(f"/?page=Employees&month={month}")
         return render(r, "home.html", locals())
@@ -1130,6 +1184,7 @@ def home(r):
     if page == "Dashboard":
         if finance_access:
             open_payouts=Invoice.objects.filter(number__isnull=False,paid_at=None).select_related("client").prefetch_related("line_set","cashentry_set").order_by("-issued","-pk")
+            open_payouts=[bill for bill in open_payouts if bill.total>0]
         if not u.is_staff:
             entries = entries.filter(sheet__owner=u)
             by_day = {}
@@ -1174,7 +1229,7 @@ def home(r):
         request_today = datetime.now(MANILA).date()
         outstanding = outstanding_employees(month)
         requests = WorksheetRequest.objects.filter(month=month, employee__in=outstanding).select_related("employee").order_by("due","employee__first_name")
-        sheets = sheets.select_related("owner").order_by("-status", "owner__first_name")
+        sheets = sheets.filter(owner__is_staff=False).select_related("owner").order_by("-status", "owner__first_name")
         if q.get("person", "").isdigit():
             sheets = sheets.filter(owner_id=q["person"])
             if "pdf" in q:
@@ -1297,7 +1352,7 @@ def home(r):
                     client.currency,
                 )
                 waiting_sheets = (
-                    sheets.filter(entry__client=client, entry__billable=True)
+                    sheets.filter(entry__client=client, entry__billable=True,owner__is_staff=False)
                     .exclude(status="Approved")
                     .select_related("owner")
                     .distinct()
@@ -1344,13 +1399,13 @@ def home(r):
             waiting = [
                 e
                 for e in entries
-                if e.client_id == c.pk and e.billable and e.sheet.status != "Approved"
+                if e.client_id == c.pk and e.billable and not e.sheet.owner.is_staff and e.sheet.status != "Approved"
             ]
             if c.method == "Hourly" and waiting and not Invoice.objects.filter(client=c, month=month, method="Flat fee").exists():
                 pending.append((c, total(waiting)))
         previous_ready = (
             Entry.objects.filter(
-                sheet__status="Approved",
+                Q(sheet__status="Approved") | Q(sheet__owner__is_staff=True),
                 client__method="Hourly",
                 billable=True,
                 line=None,
@@ -1366,6 +1421,7 @@ def home(r):
             month = inv.month
             if "pdf" in q:
                 return pdf.document(pdf.invoice(inv, "preview" in q), q)
+            digits = -money(0,inv.currency).as_tuple().exponent
             form = InvoiceForm(instance=inv)
     return render(r, "home.html", locals())
 

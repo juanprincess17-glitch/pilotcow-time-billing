@@ -126,24 +126,19 @@ def worksheet(user, first, sheet, entries):
 
 def invoice(i, inline):
     rows = [["Item", "Hours", "Rate " + i.currency, "Amount " + i.currency]]
-    groups = {}
-    for line in i.line_set.select_related("entry").all():
-        key = (line.entry.date, line.rate) if line.entry_id else (None, line.pk)
-        groups.setdefault(key, []).append(line)
-    for (day, _), lines in groups.items():
-        line = lines[0]
-        description = line.description
-        if day and len(lines) > 1:
-            description = str(day) + "\n" + "\n".join(
-                item.description.removeprefix(f"{day} · ") for item in lines)
-        rows.append([description, duration(sum(l.minutes for l in lines)) if day else line.hours,
-                     format(line.rate, ".4f").rstrip("0").rstrip(".") if day else "-",
-                     sum(l.amount for l in lines)])
+    from reportlab.platypus import Image
+    from django.conf import settings
+    for line in i.line_set.filter(excluded=False):
+        rows.append([line.description, line.hours,
+                     format(line.rate, ".4f").rstrip("0").rstrip(".") if line.entry_id else "-",
+                     line.amount])
+    logo = Image(str(settings.BASE_DIR/"static"/"invoice25.png"),width=116,height=40)
+    logo.hAlign="LEFT"
     header = Table(
         [
             [
                 [
-                    p("PilotCow", 21, green),
+                    logo,
                     *[p(line) for line in i.sender.splitlines() if line.strip()],
                     p("Tax ID " + i.tax_id if i.tax_id else ""),
                 ],
