@@ -12,17 +12,17 @@
 .staff25 .tiny26 form{margin:0}
 </style>
 {% if staff %}
-<section class="coePanel"><div class="flex"><h2>Certificate of employment</h2><a href="?page=Leave">Leave requests →</a></div>
+<section data-panel26="docs-files" class="coePanel"><div class="flex"><h2>Certificate of employment</h2><a href="?page=Leave">Leave requests →</a></div>
 <p>Employees with a confirmed start date and position can download a COE anytime.</p>
 {% if ready_people %}<form method="post" class="letterBar">{% csrf_token %}
 <label>Employee<select name="employee" required><option value="">Select an employee</option>{% for person in ready_people %}<option value="{{person.pk}}">{{person.get_full_name}}</option>{% endfor %}</select></label>
 <label>Purpose<select name="purpose">{% for k,label in purposes.items %}<option value="{{k}}">{{label|capfirst}}</option>{% endfor %}</select></label>
-<button name="action" value="coe" class="cta">Download COE ↓</button></form>{% endif %}
+<button class="outline" name="action" formtarget="_blank" value="preview_coe">Preview COE</button><button name="action" value="coe" class="cta">Download COE ↓</button></form>{% endif %}
 {% if missing %}<details style="margin-top:16px"><summary>Employment details needed · {{missing|length}}</summary>
 {% for person in missing %}<p><a href="?page=Employees&person={{person.pk}}#employee">{{person.get_full_name|default:person.username}} · Confirm details →</a></p>{% endfor %}</details>{% endif %}
 </section>
 {% if can_configure %}
-<section><details {% if settings_form.errors %}open{% endif %} id="settings26"><summary>Letter settings &amp; signature</summary>
+<section data-panel26="docs-templates"><details {% if settings_form.errors %}open{% endif %} id="settings26"><summary>Letter settings &amp; signature</summary>
 <p class="letterInfo">{{config.signatory}} · {{config.designation}} · {% if config.encrypted %}Signature enabled{% else %}Printed name only{% endif %}</p>
 <form method="post" enctype="multipart/form-data">{% csrf_token %}
 <div class="pair25"><label>Company{{settings_form.company}}{{settings_form.company.errors}}</label><label>Place of issue{{settings_form.location}}{{settings_form.location.errors}}</label></div>
@@ -33,11 +33,11 @@
 <button class="cta" name="action" value="configure">Save letter settings</button></form></details></section>
 {% endif %}
 {% else %}
-<section class="coePanel" id="coe"><h2>Certificate of employment</h2>
+<section data-panel26="docs-files" class="coePanel" id="coe"><h2>Certificate of employment</h2>
 {% if coe_ready %}<p class="letterInfo"><b>{{viewer}}</b> · {{profile.official_position}} · Since {{profile.employment_start|date:"M j, Y"}}</p>
 <form class="letterBar" method="post">{% csrf_token %}
 <label>What do you need it for?<select name="purpose">{% for k,label in purposes.items %}<option value="{{k}}">{{label|capfirst}}</option>{% endfor %}</select></label>
-<button class="cta" name="action" value="coe">Download COE ↓</button></form>
+<button class="outline" name="action" formtarget="_blank" value="preview_coe">Preview COE</button><button class="cta" name="action" value="coe">Download COE ↓</button></form>
 <small style="margin-top:10px">Your PDF is available immediately. It excludes salary and is saved in your files.</small>
 {% else %}<p>Your admin needs to confirm your name, position and start date before you can download a COE.</p>{% endif %}</section>
 <section><div class="flex"><h2>Request another file</h2><a href="?page=Leave">Request leave →</a></div>

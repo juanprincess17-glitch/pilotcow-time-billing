@@ -49,7 +49,7 @@
 <div class="bf">
 <div class="flex top"><div><h1>{% if page == 'Finance' %}Finance overview{% elif kind and pk %}Edit {{kind|lower}}{% elif kind %}Add {{kind|lower}}{% else %}{{page_title}}{% endif %}</h1><small>Business finance · Owner only</small></div>
 {% if page == "Expenses" and not kind %}<a class="outline" href="{{base}}&documents=1">Expense documents →</a>{% endif %}
-{% if kind %}<a class="outline" href="{{base}}">Cancel</a>{% elif page == "Accounts" %}<a class="outline selected" href="{{base}}&add=account">＋ Add account</a>{% else %}
+{% if kind %}<a class="outline" href="{{base}}">Cancel</a>{% elif page == "Accounts" %}<a class="outline selected" href="{{base}}&add=account" onclick="document.getElementById('newAccount26').showModal();return false">＋ Add account</a>{% else %}
 <div class="month"><a href="?page={{page}}&month={{prev|date:'Y-m'}}">‹</a><label>{{first|date:"F Y"}}<input type="month" value="{{month}}" onclick="this.showPicker?.()" onchange="if(this.value)location='?page={{page}}&month='+this.value"></label><a href="?page={{page}}&month={{nxt|date:'Y-m'}}">›</a></div>
 {% endif %}</div>
 {% if kind %}
@@ -112,17 +112,16 @@
 {% endif %}
 {% else %}
 {% if page == "Accounts" %}
-<section><h2>Business accounts</h2>
-<p>New account codes are assigned automatically. Income, expense and transfer accounts supply your category dropdowns. Assets, liabilities and equity are for reference.</p>
-<div class="table"><table><thead><tr><th>Code</th><th>Account name</th><th>Type</th><th>Status</th><th></th></tr></thead><tbody>
-{% for a in chart %}<tr><td><b>{{a.code}}</b></td><td>{{a.name}}</td><td>{{a.kind}}</td><td>{% if a.archived %}<span class="pill">Archived</span>{% elif a.automatic %}<span class="pill">Automatic</span>{% else %}<span class="pill Paid">Active</span>{% endif %}</td><td><a href="{{base}}&add=account&record={{a.pk}}">Edit</a></td></tr>{% endfor %}
-</tbody></table></div></section>
+{% include "accounts26.html" %}
 {% endif %}
 {% if missed %}<div class="hint"><a href="?page=Ledger&pending=1">{{missed|length}} payment{{missed|pluralize}} awaiting PHP amounts across all months →</a> · PHP bank fees are included. Foreign amounts await conversion.</div>{% endif %}
 
 {% if page == "Reports" %}{% include "statement.html" %}{% endif %}
-{% if page == "Reports" or page == "Expenses" %}{% include "expense_vat.html" %}{% endif %}
+{% if page == "Expenses" %}<div class="metrics26"><div>Paid expenses<b>₱{{summary.spent|floatformat:"2g"}}</b></div><div>Reimbursable · posted<b>₱{{reimbursable|floatformat:"2g"}}</b></div><div>Claimable VAT<b>₱{{vat_month.claimable|floatformat:"2g"}}</b></div><div>Missing receipts<b>{{no_receipt}}</b></div></div>{% endif %}
+{% if page == "Reports" %}{% include "expense_vat.html" %}{% endif %}
 {% if page == "Income" or page == "Finance" %}
+{% if page == "Income" %}<div class="row26"><div class="tabs26" data-switch26="income"><button data-view26="ar">Receivables</button><button data-view26="posted">Received</button><button data-view26="all">All</button></div><a class="cta" href="?page=Ledger&month={{month}}&add=Income">＋ Other income</a></div>
+<div class="metrics26" data-panel26="income-ar">{% for unit,amount in outstanding_by_currency.items %}<div>Expected · original currency<b>{{unit}} {{amount|floatformat:"2g"}}</b></div>{% endfor %}</div>{% endif %}
 <div class="tiles{% if page == 'Income' %} pair{% endif %}"><section class="ar"><button type="button" id="ar-toggle" aria-expanded="false" aria-controls="receivables">
 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
 Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}₱{{peso.due|floatformat:"2g"}}{% endif %}</b>
@@ -132,7 +131,7 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 <section class="hero">Net cash flow<b>₱{{summary.net|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Posted amounts</small></section>{% endif %}</div>
 {% include "receivables.html" %}
 {% endif %}
-{% if page == "Expenses" or page == "Finance" %}{% include "payables.html" %}{% endif %}
+{% if page == "Finance" %}{% include "payables.html" %}{% endif %}
 {% if page == "Finance" or page == "Reports" %}
 <div class="charts"><section>
 <div class="flex"><h2>Income vs. expenses</h2><div class="segment">{% for n in '36' %}<a class="{% if periods|stringformat:'s' == n %}current{% endif %}" href="{{base}}&range={{n}}">{{n}}m</a>{% endfor %}<a class="{% if periods == 12 %}current{% endif %}" href="{{base}}&range=12">12m</a></div></div>
@@ -156,22 +155,24 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 <div class="table"><table><tr><th>Month</th><th>Received</th><th>Paid</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.income|floatformat:"2g"}}</td><td>{{c.spent|floatformat:"2g"}}</td><td>{{c.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
 <section><details><summary>Recent finance changes</summary>{% for change in changes %}<p>{{change.detail}}<small>{{change.time}} UTC · {{change.actor}}</small></p>{% endfor %}</details></section>
 {% endif %}
-{% if page == "Renewals" %}
-<section><div class="flex"><h2>Renewals to confirm</h2><a href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a></div>
+{% if page == "Renewals" %}<div class="metrics26">{% for unit,cost,year in commitments %}<div>Monthly equivalent<b>{{unit}} {{cost|floatformat:"2g"}}</b></div><div>Annual commitment<b>{{unit}} {{year|floatformat:"2g"}}</b></div>{% endfor %}<div>Next 30 days<b>{{next_30|length}} renewals</b></div></div>
+<div class="tabs26" data-switch26="plans"><button data-view26="month">Selected month</button><button data-view26="soon">Next 30 days</button><button data-view26="allplans">Subscriptions</button></div>
+<section data-panel26="plans-soon"><h2>Next 30 days</h2>{% for due,sub in next_30 %}<p class="row26"><b>{{sub.vendor}}</b>{{due}} · {{sub.currency}} {{sub.amount|floatformat:"-4"}} <a href="?page=Ledger&month={{due|date:'Y-m'}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></p>{% empty %}No upcoming renewals.{% endfor %}</section>
+<section data-panel26="plans-month"><div class="flex"><h2>Renewals to confirm</h2><a href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a></div>
 {% for due,sub in upcoming %}<div class="line flex"><div>{{sub.vendor}}<small>{% if due < today %}Overdue · {% endif %}{{due|date:"M j, Y"}}</small></div><b>{{sub.currency}} {{sub.amount|floatformat:"-4"}}</b><a class="outline mini" href="?page=Ledger&month={{month}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></div>{% empty %}<small>No renewals pending.</small>{% endfor %}</section>
 {% endif %}
 {% if page == 'Renewals' %}
-<section><h2>Subscriptions</h2>{% for sub in plans %}<div class="line flex"><div class="grow"><b>{{sub.vendor}}</b><small>{{sub.get_frequency_display}} · From {{sub.starts}}</small></div>{{sub.currency}} {{sub.amount|floatformat:"-4"}} <span class="pill">{{sub.state}}</span><a href="{{base}}&add=plan&record={{sub.pk}}">Edit</a></div>{% empty %}<p>Add your first subscription to track upcoming charges.</p>{% endfor %}</section>
+{% include "plans26.html" %}
 {% endif %}
 {% if page == 'Banks' %}
-<section><div class="flex"><h2>Accounts & statements</h2><a class="outline" href="{{base}}&add=bank">＋ Add account</a></div>
+{% include "banks26.html" %}<section data-panel26="bank-statements"><div class="flex"><h2>Accounts & statements</h2><a class="outline" href="{{base}}&add=bank">＋ Add account</a></div>
 {% for account in accounts %}<div class="line"><div class="flex"><b>{{account}} {% if account.last_four %}·· {{account.last_four}}{% endif %}{% if account.archived %} · Archived{% endif %}</b><a href="{{base}}&add=bank&record={{account.pk}}">Edit</a></div>
 {% for doc in account.files %}{% include "finance_file.html" %}{% endfor %}
 <details><summary>＋ Upload {{first|date:"F Y"}} statement</summary><form method="post" enctype="multipart/form-data">{% csrf_token %}<input name="account" type="hidden" value="{{account.pk}}"><input type="file" name="files" multiple required><button name="action" value="statement">Upload</button></form></details>
 </div>{% empty %}<p>Add a bank or Wise wallet to start filing monthly statements.</p>{% endfor %}</section>
 {% endif %}
 {% if page == 'Finance' or page == 'Ledger' or page == 'Banks' or page == 'Income' or page == 'Expenses' %}
-<section><div class="flex"><h2>{% if page == "Income" %}Income received{% elif page == "Expenses" %}Paid expenses{% elif page == 'Finance' %}Recent transactions{% elif q.pending %}Missing PHP amounts{% elif search %}Search results · All months{% else %}Transactions{% endif %}</h2>
+<section {% if page == "Banks" %}data-panel26="bank-transfers"{% elif page == "Income" %}data-panel26="income-posted"{% endif %}><div class="flex"><h2>{% if page == "Income" %}Income received{% elif page == "Expenses" %}Paid expenses{% elif page == 'Finance' %}Recent transactions{% elif q.pending %}Missing PHP amounts{% elif search %}Search results · All months{% else %}Transactions{% endif %}</h2>
 {% if page == 'Finance' %}<a href="?page=Ledger&month={{month}}">View all →</a>{% endif %}</div>
 {% if page == "Expenses" or page == "Income" %}
 <div class="controls">{% if page == "Income" %}<a class="outline selected" href="?page=Ledger&month={{month}}&add=Income">＋ Income</a>{% else %}<a class="outline selected" href="?page=Ledger&month={{month}}&add=Expense">＋ Expense</a><a class="outline" href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a>{% endif %}</div>
@@ -179,12 +180,8 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 {% else %}<div class="controls"><a class="outline" href="?page=Ledger&month={{month}}&add=Income">＋ Income</a><a class="outline selected" href="?page=Ledger&month={{month}}&add=Expense">＋ Expense</a><a class="outline" href="?page=Banks&month={{month}}&add=Transfer">＋ Transfer</a></div>{% endif %}
 {% if page == 'Ledger' %}<form method="get" class="flex"><input type="hidden" name="page" value="Ledger"><input name="search" class="grow" value="{{search}}" placeholder="Search all months, categories or files"><button>Search</button></form>{% endif %}
 {% for doc in statements %}<a href="?page=Banks&month={{doc.month}}">{{doc.month}} · {{doc.name}}</a>{% endfor %}
-{% for e in rows %}<div class="line postings"><div class="grow"><b>{{e.title}}</b>
-{% if e.kind == "Expense" %}{% for doc in e.financefile_set.all %}<small><a data-expense-view href="?page=Expenses&month={{month}}&documents=1&preview={{doc.pk}}">View invoice · {{doc.name}}</a></small>{% endfor %}{% endif %}<small>{{e.day|date:"M j, Y"}} · {{e.category}}{% if e.account %} · {{e.account}}{% endif %}{% if e.destination %} → {{e.destination}}{% endif %}</small></div>
-<div class="amount">{{e.currency}} {{e.amount|floatformat:"-4g"}}<small>{{e.kind}}{% if e.rate and e.currency != 'PHP' and e.kind != 'Transfer' %} · ₱{{e.rate|floatformat:4}}{% endif %}</small></div>
-<div class="amount">{% if e.php == None %}<span class="pill Pending">Enter PHP</span>{% else %}<b class="{% if e.impact < 0 %}minus{% else %}plus{% endif %}">₱{{e.impact|floatformat:"2g"}}</b>{% endif %}<small>{% if e.vat_php %}Incl. VAT ₱{{e.vat_php|floatformat:"2g"}} · {% endif %}{% if e.bank_fee %}Bank fee ₱{{e.bank_fee|floatformat:2}} {% endif %}{% if e.invoice_id %}{% for label,v in e.invoice_fees.items %}{% if v %}<br>{{label}} {% if e.php == None %}{{e.currency}} {{v|floatformat:"-4g"}}{% else %}₱{{v|floatformat:"2g"}}{% endif %}{% endif %}{% endfor %}{% endif %}{% if e.files %} · {{e.files|length}} file{{e.files|length|pluralize}}{% endif %}</small></div>
-{% if e.installment %}<a href="?page=Ledger&receipt={{e.invoice_id}}">Payments</a>{% else %}<a class="outline mini" href="?page=Ledger&add={{e.kind}}&record={{e.pk}}&month={{month}}">Edit</a>{% endif %}</div>
-{% empty %}{% if not fees %}<p>No matching transactions.</p>{% endif %}{% endfor %}</section>
+{% include "ledger26.html" %}</section>
+{% if page == "Expenses" %}{% include "payables.html" %}{% include "expense_vat.html" %}{% endif %}
 {% endif %}
 {% endif %}</div>
 {% include "expense_viewer.html" %}{% endblock %}

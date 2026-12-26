@@ -1,4 +1,4 @@
-<section><h3>{{quiz.title}} · Quiz</h3>
+<section id="quiz-{{lesson.pk}}" style="scroll-margin-top:90px"><h3>{{quiz.title}} · Quiz</h3>
 <p>{{quiz.questions|length}} questions · Pass at {{quiz.passing}}% · {{state.remaining}} of 3 attempts remaining</p>
 {% if state.current %}<p>Last score <b>{{state.current.score}}%</b> · {% if state.passed %}Passed ✓{% else %}Below passing score{% endif %}</p>{% endif %}
 {% if state.remaining and not state.passed %}

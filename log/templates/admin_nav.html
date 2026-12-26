@@ -15,11 +15,11 @@
 </style>
 <button class="outline menu-launch" aria-controls="adminNav" aria-expanded="false" onclick="this.setAttribute('aria-expanded',document.getElementById('adminNav').classList.toggle('show'))">☰ Menu</button>
 <nav class="admin-nav" id="adminNav" aria-label="Administration">
-<button type="button" class="outline" style="justify-content:space-between;margin:10px 0" onclick="document.getElementById('jump').showModal()">Search <small>Ctrl K</small></button>
+<button type="button" class="outline" style="justify-content:space-between;margin:10px 0" onclick="document.getElementById('jump').showModal()">{% include "ico26.html" with icon="search" %} Search workspace <small>⌘ K</small></button>
 {% for group,links in admin_groups %}
-{% if group %}<details><summary class="category">{{group}}</summary>{% endif %}
+{% if group %}<details><summary class="category">{{group}}{% include "ico26.html" with icon="arrow" %}</summary>{% endif %}
 {% for route,label,icon in links %}
-<a {% if page == route %}class="active" aria-current="page"{% endif %} href="/?page={{route}}&month={{month}}{% if client.pk and route == "Clients" or client.pk and route == "Billing" and client.method != "Internal" %}&client={{client.pk}}{% endif %}"><svg viewBox="0 0 24 24"><use href="#{{icon}}"/></svg>{{label}}</a>
+<a {% if page == route %}class="active" aria-current="page"{% endif %} href="/?page={{route}}&month={{month}}{% if client.pk and route == "Clients" or client.pk and route == "Billing" and client.method != "Internal" %}&client={{client.pk}}{% endif %}">{% include "ico26.html" with icon=route %}{{label}}</a>
 {% endfor %}{% if group %}</details>{% endif %}{% endfor %}
 </nav>
 

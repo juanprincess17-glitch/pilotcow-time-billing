@@ -26,7 +26,7 @@
 {% if salary_notice.status == "Submitted" %}
 <small style="color:#4c246d">✓ You’ve submitted your {{salary_notice.period}} worksheet. It’s under review.</small>
 {% elif salary_notice.status == "Approved" %}
-<small style="color:#00664d">✓ {% if salary_notice == sheet and not salary_notice.expected_salary %}Your {{first|date:"F"}} worksheet is approved.{% else %}{{salary_notice.period}} worksheet approved.{% endif %}{% if salary_notice.paid_at %} Salary marked paid on {{salary_notice.paid_at|date:"M j, Y"}}.{% elif salary_notice.expected_salary %} Expected salary arrival · <b>{{salary_notice.expected_salary|date:"M j, Y"}}</b>{% endif %}</small>
+<small style="color:#00664d">✓ {% if salary_notice == sheet %}Your {{first|date:"F"}} worksheet is approved.{% else %}{{salary_notice.period}} worksheet approved.{% endif %}{% if salary_notice.paid_at %} Salary marked paid on {{salary_notice.paid_at|date:"M j, Y"}}.{% elif salary_notice.expected_salary %} Expected salary arrival · <b>{{salary_notice.expected_salary|date:"M j, Y"}}</b>{% endif %}</small>
 {% endif %}
 {% if profile.title or profile.bio %}<small>{{profile.title}}{% if profile.title and profile.bio %} · {% endif %}{{profile.bio}}</small>{% endif %}
 </div>
@@ -48,7 +48,7 @@
  document.addEventListener('visibilitychange',refreshDaily);
 })();
 </script>
-{% include "priorities.html" %}
+<div id="tasks26">{% include "priorities.html" %}</div>
 {% if sheet.status != 'Approved' %}{% include "log_form.html" %}{% else %}<p>{{first|date:"F Y"}} is approved and locked.</p>{% endif %}
 {% endif %}
 <div class="stats">{% for label,t in stats %}<div><i><svg viewBox="0 0 24 24"><use href="{% cycle '#Time' '#bill' '#Review' %}"/></svg></i><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>

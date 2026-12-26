@@ -3,24 +3,52 @@
 #float25{font-size:14px;border-radius:26px;display:flex;align-items:center;gap:8px;box-shadow:0 3px 15px #35194833;background:#572675;color:white;padding:12px 16px;font-variant-numeric:tabular-nums}
 #quick25{position:absolute;bottom:52px;right:0;width:min(330px,89vw);background:white;box-shadow:0 5px 36px #321f5326;border:1px solid #e6def2;padding:18px;border-radius:16px;max-height:75vh;overflow:auto;overflow-wrap:anywhere}
 #quick25 label{display:block;margin:10px 0}#quick25 [hidden],#quick25[hidden]{display:none!important}
+#float25{justify-content:center;width:46px;height:46px;padding:0;border:0;box-shadow:0 4px 18px #44205140;background:linear-gradient(130deg,#8737a9,#4c246d)}
+#float25 svg{width:22px;height:22px}#float25:not(.ticking) span{display:none}#float25:hover{transform:translateY(-2px)}#float25.ticking{width:auto;padding:0 14px;gap:7px;background:#05755c}
+#quick25{bottom:57px;border-radius:18px}#quick25 .cta{width:100%}#quick25 [data-stop] button{margin-top:6px}
 </style>
-<div id="timer25"><button type="button" aria-controls="quick25" aria-expanded="false" id="float25" aria-label="Workspace timer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 4v4l3 2"/></svg><span>Timer</span></button>
+<div id="timer25"><button type="button" aria-controls="quick25" aria-expanded="false" id="float25" aria-label="Workspace timer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 4v4l3 2"/></svg><span></span></button>
 <form id="quick25" hidden>{% csrf_token %}<div class="flex"><b>Workspace timer</b><button type="button" class="outline" aria-label="Close" id="close25">×</button></div>
-<div data-start hidden><label>Client<select name="client" required></select></label>
-<label>Task<input name="task" required maxlength="240"></label>
-<label>Work link<input name="link" type="url" maxlength="2048"></label>
-<label><input type="checkbox" name="billable" checked> Billable</label><button class="cta" value="start_timer">Start timer</button></div>
+<div data-start hidden>
+<button type="button" hidden id="resume26" class="outline">Resume last task</button>
+<label>Client<input type="search" id="clientSearch26" placeholder="Find a client" hidden><select name="client" required></select></label>
+<label>Task<input name="task" maxlength="240" list="recent26" placeholder="Search recent tasks or type a name"><datalist id="recent26"></datalist></label>
+<span class="pill" id="billing26">Select a client</span>
+<details><summary>＋ Optional work link</summary><input name="link" type="url" maxlength="2048" placeholder="https://" aria-label="Work link"></details>
+<button class="cta" value="start_timer">Start timer</button></div>
 <div data-stop hidden><p></p><label hidden>Actual minutes<input type="number" name="corrected_minutes" min="1" max="1440"></label>
 <button class="cta" value="stop_timer">Stop and log time</button> <button value="cancel_timer" class="outline" formnovalidate>Discard</button></div><small role="status"></small></form></div>
 <script>
 (()=>{
 const b=document.getElementById('float25'),f=document.getElementById('quick25'),start=f.querySelector('[data-start]'),stop=f.querySelector('[data-stop]'),msg=f.querySelector('small'),label=b.querySelector('span'),sel=f.elements.client;
-let running=null,epoch=0,pending=false;
+let running=null,epoch=0,pending=false,clients=[],recent=[],opener=b;
+const chips=document.getElementById('billing26'),resume=document.getElementById('resume26'),find=document.getElementById('clientSearch26'),task=f.elements.task,link=f.elements.link;
+const launchers=document.querySelectorAll('.topTimer26');
+function clientChanged(){
+ const c=clients.find(([id])=>String(id)===sel.value);
+ chips.textContent=c?(c[2]==="Internal"?"Non-billable · Internal":"Billable · "+c[2]):"Select a client";
+ document.getElementById('recent26').replaceChildren(...recent.filter(([id])=>String(id)===sel.value).map(([,name])=>new Option(name,name)));
+}
+function options(saved){
+ sel.replaceChildren(new Option('Select client',''));
+ for(const [id,name,method] of clients)if(name.toLowerCase().includes(find.value.toLowerCase()))sel.add(new Option(name+(method==='Internal'?' · Internal':''),id));
+ if(saved)sel.value=saved;
+ clientChanged();
+}
+sel.onchange=clientChanged;find.oninput=()=>options('');
+resume.onclick=()=>{
+ const [id,name,url]=recent[0];find.value='';options(id);task.value=name;link.value=url;link.closest('details').open=!!url;
+ f.requestSubmit(f.querySelector('[value=start_timer]'));
+};
+for(const button of launchers)button.onclick=()=>{opener=button;b.click()};
+function showTime(time){
+ for(const btn of launchers)btn.querySelector('span').textContent=time||(btn.closest('#dock26')?'Timer':'Start timer');
+}
 function tick(){
- if(!running){label.textContent='Timer';return}
+ b.classList.toggle('ticking',!!running);if(!running){label.textContent='';b.title='Start timer';showTime('');return}
  let n=Math.floor((Date.now()-epoch)/1000);
  label.textContent=[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':');
- stop.querySelector('label').hidden=n<86430;
+ showTime(label.textContent);b.title=label.textContent;stop.querySelector('label').hidden=n<86430;
 }
 async function sync(data){
  if(pending)return;pending=true;
@@ -32,21 +60,25 @@ async function sync(data){
  start.querySelectorAll('input,select').forEach(e=>e.disabled=!!d.id);
  if(d.id)stop.querySelector('p').textContent=d.client+' · '+d.task;
  else{
- const saved=sel.value;sel.replaceChildren(new Option('Select client',''));
- for(const [id,name,method] of d.clients)sel.add(new Option(name+(method==='Internal'?' · Internal':''),id));
- if(saved)sel.value=saved;
+ clients=d.clients;recent=d.recent||[];resume.hidden=!recent.length;resume.title=recent[0]?.[1]||'';
+ find.hidden=clients.length<6;
+ if(data){f.reset();link.closest('details').open=false;}
+ options(sel.value);
  }
  if(data){
  msg.textContent=d.id?'Timer started':data.get('action')==='cancel_timer'?'Timer discarded':'Time saved to My time';
- if(!d.id)f.reset();
+
  const banner=document.getElementById('elapsed')?.closest('section');
  if(banner)banner.hidden=true;
  }
  }catch{msg.textContent='Unable to confirm timer status. Reopen to check.'}finally{pending=false}
 }
 b.onclick=()=>{f.hidden=!f.hidden;b.setAttribute('aria-expanded',String(!f.hidden));if(!f.hidden){msg.textContent='';sync()}};
-document.getElementById('close25').onclick=()=>b.click();
-f.onkeydown=e=>{if(e.key==='Escape')b.click()};
+document.getElementById('close25').onclick=()=>{b.click();opener.focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!f.hidden){e.preventDefault();b.click();opener.focus()}});
+document.addEventListener('pointerdown',e=>{if(!f.hidden&&!e.target.closest('#timer25,.topTimer26'))b.click()});
+b.addEventListener('click',()=>{if(!f.hidden)document.getElementById('close25').focus()});
+
 f.onsubmit=e=>{
  e.preventDefault();const act=e.submitter?.value||(running?'stop_timer':'start_timer');
  if(act==='cancel_timer'&&!confirm('Discard without logging?'))return;

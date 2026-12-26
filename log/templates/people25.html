@@ -1,19 +1,28 @@
 {% extends "base.html" %}{% block content %}
 <style>.staff25 label{display:block;margin:14px 0}.staff25 textarea{width:100%;font:inherit}.staff25 summary{cursor:pointer;font-weight:650}.staff25 .pair25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));gap:18px}.staff25 .flex{gap:14px;flex-wrap:wrap}.staff25 .line25{border-top:1px solid #eee9f6;padding:15px 0}</style>
-<div class="staff25"><h1>{{page_title}}</h1>
+<div class="staff25"><h1 style="margin-bottom:18px">{{page_title}}</h1>
 {% if error %}<p class="notice" role="alert">{{error}}</p>{% endif %}
 {% if page == "Leave" %}
-{% if not staff %}<section><h2>New request</h2><form method="post">{% csrf_token %}
+{% if not staff %}<button class="cta" data-open26="requestLeave26">＋ New request</button><dialog class="box26" id="requestLeave26" aria-label="New leave request" {% if error %}data-show{% endif %}><h2>New request</h2>{% if error %}<p role="alert">{{error}}</p>{% endif %}<form method="post" enctype="multipart/form-data">{% csrf_token %}
 <div class="pair25"><label>Type<select name="kind"><option>Vacation</option><option>Sick leave</option><option>Emergency</option><option>Unpaid</option><option>Other</option></select></label>
 <label>From<input type="date" name="start" required></label><label>Through<input type="date" name="end" required></label></div>
-<label>Note to admin<textarea name="reason" maxlength="800"></textarea></label><button class="cta">Request leave</button></form></section>{% endif %}
-{% for item in requests %}<section><div class="flex"><b>{{item.employee.get_full_name|default:item.employee.username}} · {{item.kind}}</b><span class="pill {{item.status}}">{{item.status}}</span></div>
+<label><input type="checkbox" name="half_day"> Half day · use the same start and end date</label>
+<label>Supporting document (optional)<input type="file" name="attachment" accept=".pdf,.jpg,.jpeg,.png"></label><label>Note to admin<textarea name="reason" maxlength="800"></textarea></label><button class="cta">Request leave</button></form></dialog>{% endif %}
+<section data-list26="12">
+<div class="row26"><h2>Requests</h2><form class="tools26"><input type="hidden" name="page" value="Leave"><input type="month" name="month" aria-label="Leave month" value="{{calendar_month}}" onchange="this.form.requestSubmit()"><a href="?page=Leave">All dates</a></form></div>
+<div class="tabs26"><button data-tab26="Pending">Pending</button><button data-tab26="Approved">Approved</button><button data-tab26="Rejected">Declined</button><button data-tab26="" aria-pressed="true">All</button></div>
+<div class="tools26"><input data-search26 type="search" aria-label="Search leave" placeholder="Search requests"><select data-filter26="type" aria-label="Leave type"><option value="">All types</option></select></div>
+<small>Workdays are estimated Monday to Friday. The calendar shows approved leave only.</small>
+{% for item in requests %}<details class="strip26" data-item26 data-tags="{{item.status}}" data-type="{{item.kind}}"><summary><b>{{item.employee.get_full_name|default:item.employee.username}}</b><span>{{item.kind}}</span><span>{{item.start|date:"M j"}} – {{item.end|date:"M j, Y"}} · {{item.workdays}} day{{item.workdays|pluralize}}</span><span class="pill {{item.status}}">{{item.status}}</span>{% include "ico26.html" with icon="arrow" %}</summary>
+{% if item.attachment_name %}<a href="?page=Leave&attachment={{item.pk}}">Download {{item.attachment_name}}</a>{% endif %}
 <p>{{item.start}} – {{item.end}}</p><p>{{item.reason}}</p>
 {% if item.letter_id %}<p><a class="outline" href="?page=Documents&doc={{item.letter_id}}&download">Download approved leave letter ↓</a></p>
 {% elif staff and item.status == 'Approved' and item.reviewer_id %}<form method="post">{% csrf_token %}<input type="hidden" name="item" value="{{item.pk}}"><button name="action" value="past_letter">Create approval letter</button></form>{% endif %}
 {% if item.decided %}<small>{{item.reviewer}} · {{item.decided}} · {{item.response}}</small>
 {% elif staff %}<form method="post">{% csrf_token %}<input type="hidden" name="item" value="{{item.pk}}"><label>Reply<input name="response" maxlength="500"></label>
-<button name="decision" value="Approved" class="cta">Approve &amp; issue letter</button> <button name="decision" value="Rejected">Reject</button></form>{% endif %}</section>{% empty %}<section>No requests yet.</section>{% endfor %}
+<button name="decision" value="Approved" class="cta">Approve &amp; issue letter</button> <button name="decision" value="Rejected">Reject</button></form>{% endif %}</details>{% empty %}<p class="empty26">No requests yet.</p>{% endfor %}</section>
+<section><h2>Calendar · {{selected|date:"F Y"}}</h2><div class="scroll26"><table class="calendar26"><thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
+<tbody>{% for week in grid %}<tr>{% for d,names in week %}<td {% if names %}class="on26"{% endif %}>{% if d %}{{d}}{% for name in names %}<small>{{name}}</small>{% endfor %}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
 {% elif doc %}<a href="?page=Documents">← All files</a>
 <section><h2>{{doc.title}}</h2><small>{{doc.kind}} · {{doc.month}} · {{payload.employee}} · Issued by {{payload.issued_by}}</small>
 <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin:24px 0">{{payload.body}}</div>
@@ -25,19 +34,21 @@
 <label>Type your name exactly as shown · {{viewer}}<input name="signature" required></label>
 <label>Confirm your account password<input type="password" name="password" required autocomplete="current-password"></label>
 <button name="action" value="sign" class="cta">Sign document</button></form>{% endif %}{% endif %}
-<p><a href="?page=Documents&doc={{doc.pk}}&download">Download {% if doc.signed %}signed {% endif %}{% if payload.payslip %}payslip PDF{% elif payload.file %}record{% else %}document{% endif %} ↓</a></p></section>
+<p>{% if payload.letter_pdf or payload.payslip %}<a class="outline" href="?page=Documents&doc={{doc.pk}}&preview" target="_blank" rel="noopener">Preview PDF</a> {% endif %}<a href="?page=Documents&doc={{doc.pk}}&download">Download {% if doc.signed %}signed {% endif %}{% if payload.payslip %}payslip PDF{% elif payload.file %}record{% else %}document{% endif %} ↓</a></p></section>
 {% else %}
+<div class="row26"><div class="tabs26" data-switch26="docs"><button data-view26="files">Documents</button><button data-view26="slips" {% if pay_for or incoming.kind == 'Payslip' %}data-current{% endif %}>Payslips</button>{% if staff %}<button data-view26="templates" {% if settings_form.errors %}data-current{% endif %}>Templates &amp; signatures</button>{% endif %}</div>
+{% if staff %}<button class="cta" onclick="const d=document.querySelector('#issue26 details');d.open=true;d.scrollIntoView({block:'start'})">＋ New document</button>{% endif %}</div>
 {% include "letter_tools.html" %}
-{% if staff %}<section><details><summary>＋ Create reusable template</summary><form method="post">{% csrf_token %}
+{% if staff %}<section data-panel26="docs-templates"><details><summary>＋ Create reusable template</summary><form method="post">{% csrf_token %}
 <div class="pair25"><label>Title<input name="title" maxlength="140" required></label><label>Type<select name="kind">{% for k in kinds %}<option>{{k}}</option>{% endfor %}</select></label></div>
 <label>Template text<textarea name="body" rows="7" required placeholder="This certifies that {employee} is employed by PilotCow as {role}."></textarea></label><button name="action" value="template">Save template</button></form></details>
 <p>Use {employee}, {email}, {role}, {start_date}, {date} and {month}. Approved payroll fields are {hours}, {base}, {overtime} and {pay} in PHP.</p></section>
-<section id="issue26"><details {% if incoming or error %}open{% endif %}><summary>{% if incoming %}Prepare {{incoming.kind}} · {{incoming.employee.get_full_name}} · {{incoming.month}}{% else %}＋ Issue an employee file{% endif %}</summary><form method="post" enctype="multipart/form-data" onsubmit="return event.submitter?.value==='preview_pay'||confirm('Issue this file to the selected employee now?')">{% csrf_token %}
+<section id="issue26"><details {% if incoming or error or pay_for %}open{% endif %}><summary>{% if incoming %}Prepare {{incoming.kind}} · {{incoming.employee.get_full_name}} · {{incoming.month}}{% else %}＋ Issue an employee file{% endif %}</summary><form method="post" enctype="multipart/form-data" onsubmit="return ['save_pay','preview_pay'].includes(event.submitter?.value)||confirm('Issue this file to the selected employee now?')">{% csrf_token %}
 {% if incoming %}<p>{{incoming.note}}</p><input type="hidden" name="file_request" value="{{incoming.pk}}"><input type="hidden" name="employee" value="{{incoming.employee_id}}"><input type="hidden" name="month" value="{{incoming.month}}"><input type="hidden" name="kind" value="{{incoming.kind}}"><div class="pair25">{% else %}
-<div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
+<div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}" {% if pay_for == person.pk|stringformat:"s" %}selected{% endif %}>{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
 <label>Payroll month<input type="month" name="month" value="{{month}}" required></label>
 {% endif %}<label>Template<select name="template" onchange="if(this.value){const opt=this.selectedOptions[0];this.form.elements.kind.value=opt.dataset.kind;this.form.elements.body.value=opt.dataset.text;this.form.elements.title.value=opt.textContent}"><option value="">Custom document</option>{% for t in templates %}<option {% if suggested == t %}selected{% endif %} data-kind="{{t.kind}}" data-text="{{t.body}}" value="{{t.pk}}">{{t.title}}</option>{% endfor %}</select></label>
-{% if not incoming %}<label>Type (set by template if selected)<select name="kind">{% for k in kinds %}<option>{{k}}</option>{% endfor %}</select></label>
+{% if not incoming %}<label>Type (set by template if selected)<select name="kind">{% for k in kinds %}<option {% if pay_for and k == "Payslip" %}selected{% endif %}>{{k}}</option>{% endfor %}</select></label>
 {% endif %}<label>Title<input name="title" maxlength="140" value="{% if suggested %}{{suggested.title}}{% elif incoming %}{{incoming.kind}} · {{incoming.month}}{% endif %}"></label><label>Optional PDF · 8 MB max<input type="file" name="pdf" accept=".pdf"></label></div>
 {% if not incoming %}<div class="actions"><button type="button" onclick="fillStaff25(this,'Payslip','')">Use payslip format</button>
 <button type="button" onclick="fillStaff25(this,'COE','Issued {date}\n\nThis certifies that {employee} is employed by PilotCow as {role}.')">Use COE format</button></div>
@@ -45,4 +56,13 @@
 {% endif %}{% include "payslip_fields.html" %}
 <label><span id="textLabel25">Document text</span><textarea name="body" rows="6" maxlength="50000" placeholder="Enter text or choose a template">{{suggested_body}}</textarea></label>
 <label><input type="checkbox" name="request"> Request signature · Automatic for contracts</label><button name="action" value="issue" class="cta">Issue document</button></form></details></section>{% endif %}
-<section><h2>Files</h2>{% for d in docs %}<div class="flex line25"><div><a href="?page=Documents&doc={{d.pk}}">{{d.title}}</a><small>{{d.employee.get_full_name|default:d.employee.username}} · {{d.kind}} · {{d.created|date:"M j, Y"}}</small></div>{% if d.generation_key or d.kind == "Payslip" and not d.requested %}<a class="outline" href="?page=Documents&doc={{d.pk}}&download">Download PDF ↓</a>{% else %}<b>{% if d.signed %}Signed ✓{% elif d.requested %}Awaiting signature{% else %}Issued{% endif %}</b>{% endif %}</div>{% empty %}No files issued yet.{% endfor %}</section>{% endif %}</div>{% endblock %}
+<section data-panel26="docs-files docs-slips" data-list26="12"><h2>Files</h2><div class="tools26"><input data-search26 type="search" placeholder="Search by title, employee or month" aria-label="Search files"><select aria-label="Document type" data-filter26="kind"><option value="">All document types</option></select></div>
+<div class="tabs26" hidden><button data-tab26="files" id="docsOnly26"></button><button data-tab26="slips" id="slipsOnly26"></button></div>
+<script>document.addEventListener('DOMContentLoaded',()=>{
+ for(const t of document.querySelectorAll('[data-switch26=docs] button')){
+  const filter=document.getElementById(t.dataset.view26+'Only26');if(!filter)continue;
+  function apply(){const choice=document.querySelector('[data-filter26=kind]');choice.value="";choice.hidden=t.dataset.view26==='slips';filter.click()}
+  t.addEventListener('click',apply);if(t.getAttribute('aria-pressed')==='true')apply();
+ }
+})</script>
+{% for d in docs %}<div data-item26 data-tags="{% if d.kind == 'Payslip' %}slips{% else %}files{% endif %}" data-kind="{{d.kind}}" class="flex line25"><div><a href="?page=Documents&doc={{d.pk}}">{{d.title}}</a><small>{{d.employee.get_full_name|default:d.employee.username}} · {{d.kind}} · {{d.month}}{% if d.kind == "Payslip" %} · v{{d.version}}{% endif %} · {{d.created|date:"M j, Y"}}</small></div>{% if d.generation_key or d.kind == "Payslip" and not d.requested %}<div class="actions"><span class="pill green">Issued</span><a href="?page=Documents&doc={{d.pk}}&preview" target="_blank" rel="noopener">Preview</a><a class="outline" href="?page=Documents&doc={{d.pk}}&download">Download PDF ↓</a></div>{% else %}<b>{% if d.signed %}Signed ✓{% elif d.requested %}Awaiting signature{% else %}Issued{% endif %}</b>{% endif %}</div>{% empty %}No files issued yet.{% endfor %}</section>{% endif %}</div>{% endblock %}

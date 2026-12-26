@@ -1,3 +1,4 @@
+from decimal import Decimal
 import base64, hashlib, json, io
 from cryptography.fernet import Fernet
 from PIL import Image, ImageOps
@@ -85,7 +86,8 @@ def payroll(sheet):
     extra = minutes - normal
     a = money(profile.monthly_fee)
     b = money(profile.extra * extra / 60)
-    return dict(
+    from .payslips import adjusted
+    return adjusted(dict(
         regular=duration(normal),
         extra=duration(extra),
         hours=duration(minutes),
@@ -96,7 +98,7 @@ def payroll(sheet):
         bonus=str(b),
         total=str(a + b),
         ready=bool(profile.monthly_fee and (not extra or profile.extra)),
-    )
+    ),sheet.pay_details)
 
 
 def payment(actor, p, month):
@@ -105,17 +107,20 @@ def payment(actor, p, month):
         raise ValueError("Invalid payment status.")
     now = timezone.now() if paid else None
     if p["action"] == "pay_sheet":
-        sheet = get(Sheet, pk=int(p["id"]), month=month, status="Approved")
+        sheet = get(Sheet.objects.select_for_update(), pk=int(p["id"]), month=month, status="Approved")
         if bool(sheet.paid_at) == paid:
             return
         summary = payroll(sheet)
-        if paid and (not summary["ready"] or summary["total"] != p.get("amount")):
+        if paid and (Decimal(summary["total"]) < 0 or not summary["ready"] or summary["total"] != p.get("amount")):
             raise ValueError(
                 "Set the PHP rates in Employees and review the current amount."
             )
         sheet.paid_summary = summary if paid else {}
         sheet.paid_at = now
         sheet.save()
+        if paid and not sheet.owner.is_staff:
+            from .people25 import finalized_payslip
+            finalized_payslip(sheet,actor)
         Event.objects.create(
             actor=actor,
             sheet=sheet,

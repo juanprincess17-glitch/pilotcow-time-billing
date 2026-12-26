@@ -161,6 +161,11 @@ def occurrence_days(start,mode,end):
 
 
 class PriorityForm(forms.Form):
+    importance = forms.ChoiceField(choices=[(s,s) for s in ("Normal","High","Low")], required=False)
+
+    def clean_importance(self):
+        return self.cleaned_data["importance"] or "Normal"
+
     repeat=forms.ChoiceField(required=False,choices=[("","Once"),("daily","Daily"),("weekdays","Weekdays"),("weekly","Weekly"),("monthly","Monthly")])
     until=forms.DateField(required=False,widget=forms.DateInput(attrs={"type":"date"}))
     due_date = forms.DateField(required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type":"date"}))
@@ -225,8 +230,8 @@ SenderForm = modelform_factory(
 )
 InvoiceForm = modelform_factory(
     Invoice,
-    fields=["issued", "sender", "tax_id", "recipient", "billing_address", "company_owner", "tax", "notes"],
-    widgets={"issued": forms.DateInput(attrs={"type": "date"}), "sender": forms.Textarea(attrs={"rows": 3}), "billing_address": forms.Textarea(attrs={"rows": 3})},
+    fields=["issued", "due_date", "sender", "tax_id", "recipient", "billing_address", "company_owner", "tax", "notes"],
+    widgets={"issued": forms.DateInput(attrs={"type": "date"}),"due_date": forms.DateInput(attrs={"type": "date"}), "sender": forms.Textarea(attrs={"rows": 3}), "billing_address": forms.Textarea(attrs={"rows": 3})},
     labels={"tax": "Tax %", "issued": "Issue date", "recipient": "Bill to"},
 )
 class EntryForm(forms.ModelForm):
@@ -319,9 +324,14 @@ def change(r, month, clients):
     if action == "start_timer":
         data = p.copy()
         data["date"] = date.today()
+        if r.path=="/quick-timer/":
+            data["task"] = data.get("task","").strip() or "Timed work"
+            data["link"] = data.get("link","").strip()
         form = EntryForm(data)
         form.fields["client"].queryset = clients
         entry = validate(form)
+        if r.path=="/quick-timer/":
+            entry.billable = entry.client.method != "Internal"
         return timer.start(r, entry)
     if action == "log":
         old = get(Entry, pk=int(p["id"]), sheet__owner=u) if p.get("id") else None
@@ -588,6 +598,13 @@ def change(r, month, clients):
                 messages.warning(r, "Default platform fee exceeds the total. Set it manually on this draft.")
             inv.save(update_fields=["discount", "platform_fee"])
             return f"/?page=Invoices&month={month}&invoice={inv.pk}"
+        elif action=="invoice_sent":
+            invoice=get(Invoice.objects.select_for_update(),pk=int(p["id"]),number__isnull=False,paid_at=None)
+            if not invoice.sent_at:
+                invoice.sent_at=timer.timezone.now()
+                invoice.save(update_fields=["sent_at"])
+                InvoiceEvent.objects.create(invoice=invoice,actor=u,state="Sent")
+            return r.get_full_path()
         elif action in ("save", "discard", "finalize", "refresh_currency"):
             inv = get(Invoice, pk=int(p["id"]), number=None)
             if action == "discard":
@@ -611,6 +628,7 @@ def change(r, month, clients):
             elif action == "save":
                 inv.revision += 1
                 inv = validate(InvoiceForm(p, instance=inv))
+                check(not inv.due_date or inv.due_date>=inv.issued, "Due date must be on or after the issue date.")
                 for field in ("discount", "client_fee", "platform_fee"):
                     if field in p:
                         value = forms.DecimalField(min_value=0, decimal_places=4, max_digits=14)
@@ -644,7 +662,8 @@ def change(r, month, clients):
             return f"/?page=Invoices&month={inv.month}&invoice={inv.pk}"
         else:
             raise Http404
-    s.expected_salary = None
+    from .payslips import payday
+    s.expected_salary = payday(s.month) if action=="approve" else None
     s.status = status
     s.save()
     Event.objects.create(sheet=s, actor=u, detail=f"{action} {why}")
@@ -697,18 +716,18 @@ def home(r):
         raise PermissionDenied
     if u.is_staff:
         admin_groups = [
-            ("", [("Dashboard", "Dashboard", "Dashboard"), ("History", "History", "cal")]),
-            ("My workspace", [("Time", "My time", "Time"), ("Worksheets", "My worksheets", "Worksheets"),
-                              ("Profile", "My profile", "Profile")]),
+            ("", [("Dashboard","Dashboard","Dashboard")]),
+            ("Work", [("Priorities","Priorities","Priorities"),("Time","My time","Time"),
+                      ("Worksheets","My worksheets","Worksheets"),("Profile","My profile","Profile"),("History","History","cal")]),
             ("Clients", [("ClientInfo", "Client info", "Clients"), ("Clients", "Client reports", "chart"),
                          ("Billing", "Client billing", "bill"), ("Invoices", "Invoices", "Invoices")]),
-            ("Employees", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
-                           ("Daily", "Daily log", "cal"), ("Priorities", "Priorities", "Priorities"),
+            ("People", [("Employees", "Team directory", "Employees"), ("Activity", "Team activity", "Time"), ("Review", "Employee worksheets", "Review"),
+                           ("Daily", "Daily log", "cal"),
                            ("Documents","Employee documents","Worksheets"),("Leave","Leave requests","cal")]),
         ]
-        admin_groups.append(("Trainings", [(k,v,"Trainings") for k,v in trainings.ADMIN.items()]))
+        admin_groups.append(("Learning", [(k,v,"Trainings") for k,v in trainings.ADMIN.items()]))
         if finance_access:
-            admin_groups.append(("Business finance", business.LINKS))
+            admin_groups.append(("Finance", business.LINKS))
         page_title = next(label for _, links in admin_groups for route, label, icon in links if route == page)
     if page in ("Documents","Leave"):
         from . import people25
@@ -768,10 +787,29 @@ def home(r):
         for entry in logs:
             by_client[entry.client].append(entry)
         client_rows = [(client, *split_time(rows)) for client, rows in by_client.items()]
+        from .activity import presence_state
+        from django.utils import timezone as clock
+        active_timers = list(RunningTimer.objects.filter(owner__is_staff=False,work_date=day).select_related("owner","client"))
+        working = {t.owner_id for t in active_timers}
+        on_leave = dict(LeaveRequest.objects.filter(status="Approved",start__lte=day,end__gte=day).values_list("employee_id","half_day"))
+        presence = dict(Presence.objects.values_list("employee_id","seen"))
         daily_rows = []
-        for employee in User.objects.filter(is_staff=False).order_by("first_name", "username"):
+        for employee in User.objects.filter(is_staff=False).select_related("profile").order_by("first_name", "username"):
             rows = grouped.get(employee.pk, [])
             if employee.is_active or rows:
+                goal = getattr(getattr(employee,"profile",None),"daily_hours",None)
+                if employee.pk in on_leave:
+                    employee.day_status = "Half-day leave" if on_leave[employee.pk] else "On leave"
+                    goal = goal/2 if goal and on_leave[employee.pk] else None
+                elif employee.pk in working:
+                    employee.day_status = "Timer running"
+                elif day==today:
+                    seen = presence.get(employee.pk)
+                    employee.day_status = presence_state((clock.now()-seen).total_seconds()/60 if seen else None)
+                else:
+                    employee.day_status = "Logged" if rows else "No time"
+                employee.target = goal
+                employee.progress = round(100*sum(e.minutes for e in rows)/(60*goal)) if goal else 0
                 daily_rows.append((employee, rows, *split_time(rows)))
         team_total, team_billable, team_internal = split_time(logs)
         total_minutes=sum(e.minutes for e in logs)
@@ -896,6 +934,9 @@ def home(r):
             status_data = task_progress(note_day, local_day, recipients, assignments)
             if r.method == "GET" and "progress_only" in q:
                 return render(r, "progress.html", status_data)
+            if note_day == local_day:
+                scheduled_tasks = assignments.filter(day__gt=local_day).select_related(
+                    "recipient","client").order_by("day","position","pk")
             editable = Q(day=note_day)
             pending_ids = {row["note"].pk for row in status_data["progress"] if not row["done"]}
             if note_day == local_day:
@@ -1020,7 +1061,7 @@ def home(r):
                     row.day_count = len(dated)
                 rows = []
                 for note in [*tasks, None]:
-                    initial = dict(client=note.client_id, link=note.link, body=note.body, due_date=note.due_date, due_time=note.due_time) if note else {}
+                    initial = dict(importance=note.importance,client=note.client_id, link=note.link, body=note.body, due_date=note.due_date, due_time=note.due_time) if note else {}
                     form = submitted if invalid == (person, note) else PriorityForm(
                         person, actor=u, start_day=note_day, initial=initial, auto_id=f"task_{key}_{note.pk if note else 'new'}_%s")
                     rows.append((note, form))
@@ -1247,7 +1288,10 @@ def home(r):
             previous.order_by("-month").values_list("month", flat=True).distinct()
         )
         paid_total = due_total = Decimal("0.00")
+        from django.db.models import Max
+        stamps=dict(Event.objects.filter(sheet__in=sheets,detail__startswith="submit").values("sheet_id").annotate(last=Max("when")).values_list("sheet_id","last"))
         for record in sheets:
+            record.submitted_on=stamps.get(record.pk)
             record.grouped = pdf.worksheet_groups(record.entry_set.select_related("client"))
             record.pay = finance.payroll(record)
             if record.paid_at:
@@ -1298,6 +1342,10 @@ def home(r):
         daily = total(e for e in entries if e.date == day)
         monthly = total(entries)
         bill = total(e for e in entries if e.billable)
+        if page=="Worksheets":
+            internal_total = total(e for e in entries if not e.billable)
+            workdays = len({e.date for e in entries})
+            missing_links = sum(not e.link for e in entries)
         groups = [
             (c, total(entries.filter(client=c)))
             for c in Client.objects.filter(entry__in=entries).distinct()
@@ -1380,6 +1428,7 @@ def home(r):
         lookup=q.get("reference","").strip()
         if lookup:
             invoices=Invoice.objects.filter(Q(reference__icontains=lookup)|Q(number__icontains=lookup)|Q(previous_number__icontains=lookup)).order_by("-issued","-pk")
+        invoices=invoices.select_related("client").prefetch_related("line_set","cashentry_set")
         summary = finance.totals(invoices)
         if q.get("filter") == "pending":
             invoices = invoices.filter(number__isnull=False, paid_at=None)

@@ -1,0 +1,5 @@
+OpenAI (ChatGPT), Claude and n8n marks via @lobehub/icons-static-png by LobeHub (MIT, https://github.com/lobehub/lobe-icons).
+Blender and WordPress via Simple Icons (CC0, https://simpleicons.org).
+Adobe and Higgsfield via their site icons, adobe.com and higgsfield.ai.
+Magnific via the magnific.ai site icon from Google favicon service.
+Logos and trademarks belong to their respective owners.

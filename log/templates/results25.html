@@ -1,19 +1,23 @@
 {% extends "base.html" %}{% load training_time %}{% block content %}
-<style>
-.report25{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
-.report25 select,.report25 input{flex:1 1 180px;min-width:0}
-.totals25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:14px}
-.totals25 div{padding:16px;background:#f7f3fb;border-radius:14px}
-.totals25 strong{display:block;font-size:21px;color:#49245f;margin:6px 0}
-</style><h1>{{page_title}}</h1><section><form class="report25"><input type="hidden" name="page" value="{{page}}">
+<h1>{{page_title}}</h1>
+<form class="tools26"><input type="hidden" name="page" value="{{page}}">
+<input type="search" name="term" value="{{q.term}}" placeholder="{% if page == 'Viewing' %}Search videos{% else %}Search quizzes{% endif %}" aria-label="Search">
 <select name="employee" aria-label="Employee"><option value="">Everyone</option>{% for p in people %}<option value="{{p.pk}}" {% if p.pk|stringformat:"s" == q.employee %}selected{% endif %}>{{p.get_full_name|default:p.username}}{% if p == u %} (you){% endif %}</option>{% endfor %}</select>
-{% if page == 'Viewing' %}<input aria-label="Month" type="month" name="month" value="{{month}}">{% endif %}<button class="cta">Filter</button></form></section>
+<select name="training" aria-label="Training"><option value="">All courses</option>{% for t in courses %}<option value="{{t.pk}}" {% if t.pk|stringformat:"s" == q.training %}selected{% endif %}>{{t}}</option>{% endfor %}</select>
+<input aria-label="Month" type="month" name="month" value="{% if page == 'Viewing' %}{{month}}{% else %}{{q.month}}{% endif %}">{% if page == 'Viewing' %}<input type="date" name="day" aria-label="Day" value="{{q.day}}" onchange="if(this.value)this.form.elements.month.value=this.value.slice(0,7)">{% endif %}<button class="cta">Filter</button><a href="?page={{page}}">Reset</a></form>
 {% if page == 'Viewing' %}
-<section><h2>Playback · {{month}}</h2><p>Active playback in visible YouTube and MP4 players, in Manila time. Replays count. Finished means the player reached the end. External links and past sessions without tracking are unavailable.</p>
-<div class="totals25">{% for person,t in totals.items %}<div><b>{{person.get_full_name|default:person.username}}</b><strong>{% if t.0 %}{{t.0|video_time}}{% else %}0s{% endif %}</strong> watched · {{t.1}} finished</div>{% empty %}No playback recorded.{% endfor %}</div></section>
-<section style="overflow:auto"><h2>Daily history</h2><table><thead><tr><th>Day</th><th>Person</th><th>Video</th><th>Watched</th><th>Listed length</th><th>Finished</th></tr></thead><tbody>
-{% for group in daily_groups %}{% if group.items|length > 1 %}<tr style="background:#f7f3fb"><td>{{group.day|date:"M j"}}</td><td>{{group.person.get_full_name|default:group.person.username}}</td><td><b>Day total</b></td><td><b>{{group.seconds|video_time}}</b></td><td>—</td><td>{{group.finished}} finished</td></tr>{% endif %}{% for w in group.items %}<tr><td>{{w.day|date:"M j"}}</td><td>{{w.user.get_full_name|default:w.user.username}}</td><td>{{w.title}}<small>{{w.lesson.training}}</small></td><td><b>{{w.seconds|video_time}}</b></td><td>{{w.duration|video_time}}</td><td>{{w.ended|yesno:"Yes,No"}}</td></tr>{% endfor %}{% endfor %}
-</tbody></table></section>
-{% else %}<section style="overflow:auto"><table><thead><tr><th>Employee</th><th>Quiz</th><th>Attempt</th><th>Score</th><th>Result</th><th>Submitted</th></tr></thead>
-<tbody>{% for a in attempts %}<tr><td>{{a.user.get_full_name|default:a.user.username}}</td><td>{{a.quiz.title}}<small>{{a.quiz.lesson.title}}</small></td><td>{{a.number}} of 3</td><td>{% if a.submitted %}{{a.score}}%{% endif %}</td><td>{% if not a.submitted %}In progress{% elif a.score >= a.quiz.passing %}Passed{% else %}Below {{a.quiz.passing}}%{% endif %}</td><td>{{a.submitted|default:"—"}}</td></tr>{% empty %}<tr><td colspan="6">No attempts yet.</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+<div class="metrics26"><div>Actual watch time<b>{{watched|video_time}}</b></div><div>Videos finished<b>{{finished}}</b></div><div>Listed runtime · logged rows<b>{{runtime|video_time}}</b></div></div>
+<section><h2>Playback · {{month}}</h2><p>Visible YouTube and MP4 playback in Manila time. Replays count. This measures player activity, not attention or payroll hours. Untracked sessions are unknown.</p>
+<div class="watch26">{% for day,value,pct in bars %}<div tabindex="0" title="{{day}} · {{value|video_time}}"><b style="height:{{pct}}%"></b><small>{{day|date:"M j"}}</small></div>{% endfor %}</div>
+{% for person,t in totals.items %}<div class="row26"><b>{{person.get_full_name|default:person.username}}</b><span>{{t.0|video_time}} watched · {{t.1}} finished</span></div>{% empty %}No playback recorded.{% endfor %}</section>
+<section data-list26="25"><div class="row26"><h2>Daily history</h2><button class="outline" data-export26="Playback-{{month}}">Export CSV</button></div>
+<div class="scroll26"><table><thead><tr><th data-sort26>Day</th><th data-sort26>Person</th><th>Course</th><th>Video</th><th data-sort26="number">Watched</th><th>Listed length</th><th>Finished</th></tr></thead><tbody>
+{% for w in rows %}<tr data-item26><td>{{w.day|date:"Y-m-d"}}</td><td>{{w.user.get_full_name|default:w.user.username}}</td><td>{{w.lesson.training}}</td><td>{{w.title}}</td><td data-value="{{w.seconds}}"><b>{{w.seconds|video_time}}</b></td><td>{{w.duration|video_time}}</td><td>{{w.ended|yesno:"Yes,No"}}</td></tr>{% endfor %}</tbody></table></div></section>
+<section><h2>Day totals</h2>{% for group in daily_groups %}<details class="stripe"><summary>{{group.day|date:"M j"}} · {{group.person.get_full_name|default:group.person.username}} · {{group.seconds|video_time}} · {{group.finished}} finished</summary>{% for w in group.items %}<p>{{w.title}} · {{w.seconds|video_time}}</p>{% endfor %}</details>{% endfor %}</section>
+{% else %}
+<div class="metrics26"><div>Submitted attempts<b>{{submitted}}</b></div>{% for k,n in counts.items %}<div>{{k}}<b>{{n}}</b></div>{% endfor %}</div>
+<section data-list26="20"><div class="row26"><h2>Assessment history</h2><select data-filter26="result" aria-label="Result" style="max-width:180px"><option value="">All statuses</option></select></div>
+<p class="muted26">Results are per attempt. Employees have three attempts per quiz.</p>
+<div class="scroll26"><table><thead><tr><th>Employee</th><th>Quiz</th><th>Score</th><th>Pass at</th><th>Attempt</th><th>Result</th><th>Submitted</th><th></th></tr></thead>
+<tbody>{% for a in attempts %}<tr data-item26 data-result="{{a.result}}"><td>{{a.user.get_full_name|default:a.user.username}}</td><td>{% include "ico26.html" with icon="quiz" %} {{a.quiz.title}}<small>{{a.quiz.lesson.title}}</small></td><td>{% if a.submitted %}{{a.score}}%{% endif %}</td><td>{{a.quiz.passing}}%</td><td>{{a.number}} of 3</td><td><span class="pill {% if a.result == 'Passed' %}green{% else %}Pending{% endif %}">{{a.result}}</span>{% if a.submitted and a.score < a.quiz.passing %}<small>Below {{a.quiz.passing}}%</small>{% endif %}</td><td>{{a.submitted|default:"—"}}</td><td>{% if a.submitted %}<button class="outline" data-open26="attempt26-{{a.pk}}">View</button><dialog class="box26" id="attempt26-{{a.pk}}"><h2>{{a.quiz.title}}</h2>{% for question,choice,correct in a.details %}<p><b>{{forloop.counter}}. {{question}}</b><br>Selected · {{choice}}<br>Correct · {{correct}}</p>{% endfor %}</dialog>{% endif %}</td></tr>{% empty %}<tr><td colspan="8">No attempts yet.</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
 {% endblock %}
