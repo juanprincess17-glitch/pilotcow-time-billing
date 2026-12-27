@@ -59,8 +59,8 @@
 {% elif kind == "Transfer" %}<div class="hint">Use for transfers to your own PHP account. Enter the total sent, amount received and fee. Only fees count toward expenses.</div>
 {% elif kind == "account" %}{% if not obj.pk %}<div class="hint">Choose an account type and enter a name. PilotCow assigns the next available code when you save.</div>{% endif %}<small>{% if obj.automatic %}Automatic entries use this account. You can change its code.{% else %}Income, expense and transfer accounts appear in matching category lists. Renaming updates historical labels. Archiving keeps past transactions.{% endif %}</small>
 {% elif kind == "bank" %}<small>Use a nickname and the last four digits only. Never enter a password or PIN.</small>
-{% elif kind == "plan" %}<small>Renewals stay pending until you confirm each payment. Pausing a plan leaves posted expenses unchanged.</small>
-{% elif obj.subscription_id and obj.pk %}<div class="hint">Linked renewal · {{obj.renewal|date:"M j, Y"}}. Expenses appear in the month of the payment date. Editing this entry keeps the renewal linked.</div>
+{% elif kind == "plan" %}<small>{% if pk %}Changing the next due date reschedules future renewals. Past expenses stay unchanged.{% else %}Set the first renewal and billing cycle. Payments are recorded separately.{% endif %}</small>
+{% elif obj.subscription_id %}<div class="hint">{{obj.subscription.vendor}} · Billing cycle {% if obj.pk %}{{obj.day|date:"F Y"}}{% else %}{{obj.renewal|date:"F Y"}} · Due {{obj.renewal|date:"M j, Y"}}. Use a payment date in this billing month.{% endif %}</div>
 {% else %}<small>For paid invoices and worksheets, edit the automatic entry instead of entering it twice.</small>{% endif %}
 <form method="post" enctype="multipart/form-data" id="cashForm">{% csrf_token %}{{form.non_field_errors}}
 {% for f in form.hidden_fields %}{{f}}{% endfor %}
@@ -155,14 +155,21 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 <div class="table"><table><tr><th>Month</th><th>Received</th><th>Paid</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.income|floatformat:"2g"}}</td><td>{{c.spent|floatformat:"2g"}}</td><td>{{c.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
 <section><details><summary>Recent finance changes</summary>{% for change in changes %}<p>{{change.detail}}<small>{{change.time}} UTC · {{change.actor}}</small></p>{% endfor %}</details></section>
 {% endif %}
-{% if page == "Renewals" %}<div class="metrics26">{% for unit,cost,year in commitments %}<div>Monthly equivalent<b>{{unit}} {{cost|floatformat:"2g"}}</b></div><div>Annual commitment<b>{{unit}} {{year|floatformat:"2g"}}</b></div>{% endfor %}<div>Next 30 days<b>{{next_30|length}} renewals</b></div></div>
-<div class="tabs26" data-switch26="plans"><button data-view26="month">Selected month</button><button data-view26="soon">Next 30 days</button><button data-view26="allplans">Subscriptions</button></div>
-<section data-panel26="plans-soon"><h2>Next 30 days</h2>{% for due,sub in next_30 %}<p class="row26"><b>{{sub.vendor}}</b>{{due}} · {{sub.currency}} {{sub.amount|floatformat:"-4"}} <a href="?page=Ledger&month={{due|date:'Y-m'}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></p>{% empty %}No upcoming renewals.{% endfor %}</section>
-<section data-panel26="plans-month"><div class="flex"><h2>Renewals to confirm</h2><a href="?page=Renewals&month={{month}}&add=plan">＋ Subscription</a></div>
-{% for due,sub in upcoming %}<div class="line flex"><div>{{sub.vendor}}<small>{% if due < today %}Overdue · {% endif %}{{due|date:"M j, Y"}}</small></div><b>{{sub.currency}} {{sub.amount|floatformat:"-4"}}</b><a class="outline mini" href="?page=Ledger&month={{month}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a></div>{% empty %}<small>No renewals pending.</small>{% endfor %}</section>
-{% endif %}
-{% if page == 'Renewals' %}
+{% if page == "Renewals" %}
+<div class="metrics26 renewal-summary">
+  <div>Estimated monthly cost<b>{% if costs.monthly != None %}₱{{costs.monthly|floatformat:"2g"}}{% else %}Rate needed{% endif %}</b></div>
+  <div>Estimated annual commitment<b>{% if costs.annual != None %}₱{{costs.annual|floatformat:"2g"}}{% else %}Rate needed{% endif %}</b></div>
+  <div>Next 30 days<b>{{next_30|length}} renewal{{next_30|length|pluralize}}</b></div>
+</div>
+{% if costs.rate_dates %}<small class="rate-dates">Exchange rates · {% for code,stamp in costs.rate_dates %}{{code}} {{stamp}}{% if not forloop.last %} · {% endif %}{% endfor %}</small>{% endif %}
+{% if costs.missing %}<p><a href="?page=Clients&month={{costs.period}}#rates">Set exchange rates</a> to convert {{costs.missing|join:", "}} to PHP.</p>{% endif %}
 {% include "plans26.html" %}
+<section>
+<div class="row26"><h2>Unpaid renewals</h2>
+<div class="tabs26" data-switch26="plans"><button data-view26="month">{{first|date:"M Y"}}</button><button data-view26="soon">Next 30 days</button></div></div>
+<div data-panel26="plans-month">{% include "renewal_events.html" with events=upcoming %}</div>
+<div data-panel26="plans-soon" hidden>{% include "renewal_events.html" with events=next_30 %}</div>
+</section>
 {% endif %}
 {% if page == 'Banks' %}
 {% include "banks26.html" %}<section data-panel26="bank-statements"><div class="flex"><h2>Accounts & statements</h2><a class="outline" href="{{base}}&add=bank">＋ Add account</a></div>

@@ -48,10 +48,10 @@
 </div>{% endif %}{% endfor %}</section>{% endif %}
 {% elif page == 'ClientInfo' %}{% include "client_info.html" %}
 {% elif page == 'Billing' %}
-<div class="flex tabs">{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Billing&month={{month}}&client={{c.pk}}">{{c}}</a>{% empty %}No billable clients yet.{% endfor %}</div>
+<div class="flex tabs">{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}"{% if c == client %} aria-current="page"{% endif %} href="?page=Billing&month={{month}}&client={{c.pk}}">{{c}}</a>{% empty %}No billable clients yet.{% endfor %}</div>
 {% if client %}{% include "client_invoice.html" %}{% include "archive.html" %}{% endif %}
 {% elif page == 'Clients' %}
-<div class="flex tabs">{% if u.is_staff %}<a class="outline {% if report %}selected{% endif %}" href="?page=Clients&month={{month}}">All clients</a>{% endif %}{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}" href="?page=Clients&month={{month}}&client={{c.pk}}">{{c}}</a>{% endfor %}{% if u.is_staff %}<a href="?page=ClientInfo&new&month={{month}}">＋ Add client</a>{% endif %}</div>
+<div class="flex tabs">{% if u.is_staff %}<a class="outline {% if report %}selected{% endif %}"{% if report %} aria-current="page"{% endif %} href="?page=Clients&month={{month}}">All clients</a>{% endif %}{% for c in clients %}<a class="outline {% if c == client %}selected{% endif %}"{% if c == client %} aria-current="page"{% endif %} href="?page=Clients&month={{month}}&client={{c.pk}}">{{c}}</a>{% endfor %}{% if u.is_staff %}<a href="?page=ClientInfo&new&month={{month}}">＋ Add client</a>{% endif %}</div>
 {% if report %}{% include 'overview.html' %}{% else %}
 {% if u.is_staff and client %}<p><a href="?page=ClientInfo&client={{client.pk}}&month={{month}}">Edit client info →</a></p>{% endif %}
 <div class="stats">{% for label,t in stats %}<div><div>{{label}}<strong>{{t}}</strong></div></div>{% endfor %}</div>

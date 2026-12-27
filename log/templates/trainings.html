@@ -164,9 +164,9 @@ url.onchange=()=>{
 </div></div>
 {% elif page == "Assign" %}
 {% include "assign26.html" %}
-<section><h2>Current assignments</h2>
+<section class="assignment-list"><h2>Current assignments</h2>
 <small>Remove an assignment to take it off the employee’s list. Reassign later to restore their progress.</small>
-{% for entry in existing %}<div class="stripe lr" data-course="{{entry.training_id}}">
+{% for entry in existing %}<div class="stripe assignment-row" data-course="{{entry.training_id}}">
 <b class="wide">{{entry.training.title}}</b><span class="wide">{{entry.user.get_full_name|default:entry.user.username}}</span>
 {% include "remove_assignment.html" with person=entry.user title=entry.training.title %}
 </div>{% empty %}<p>No assignments yet.</p>{% endfor %}

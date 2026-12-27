@@ -12,6 +12,7 @@ summary.person26:hover,details[open]>summary.person26{background:#faf7ff}
 .person26 .down26{color:#793599;transition:transform .2s}
 details[open]>.person26 .down26{transform:rotate(180deg)}
 body button.pick26{flex:1;width:100%;text-align:left;background:#faf8fe;border:1px solid #e7dff1;color:#402064;box-shadow:none;overflow-wrap:anywhere;font-weight:500;white-space:normal}
+body button.pick26.task-summary{justify-content:flex-end;text-align:right;flex-wrap:wrap;min-width:0;min-height:42px;height:auto;padding:8px 16px;row-gap:4px}
 body button.pick26:hover{background:#f3edfe;border-color:#ad89c9}
 dialog.modal26{box-sizing:border-box;width:min(620px,95vw);border:none;max-height:90dvh;padding:24px;border-radius:20px;color:#302042;box-shadow:0 14px 50px #210d3426}
 dialog.modal26::backdrop{background:#1e0f335e;backdrop-filter:blur(3px)}

@@ -42,7 +42,7 @@
 <span class="state22">{{row.state}}</span>
 <span class="date22 {% if not row.completed and entry.due and entry.due < today %}late22{% endif %}">{% if row.completed %}{{row.completed|date:"M j, Y"}}{% elif entry.due %}{% if entry.due < today %}Overdue · {% else %}Due · {% endif %}{{entry.due|date:"M j, Y"}}{% else %}No due date{% endif %}</span></summary>
 {% for l in row.lessons %}<div class="lesson22"><span>{{forloop.counter}}. {{l.title}} {% if l.video_count %}· {{l.checked}}/{{l.video_count}} videos{% endif %}</span><b>{% if l.finished %}✓ Completed · {% endif %}{{l.percent}}%</b></div>{% if l.assessment %}<div class="lesson22"><span>Quiz · {{l.assessment.title}}</span><b>{{l.quiz_state}}</b></div>{% endif %}{% endfor %}
-<div style="text-align:right;padding:10px">{% include "remove_assignment.html" with title=row.course.title %}</div>
+<div class="assignment-review">{% include "remove_assignment.html" with title=row.course.title %}</div>
 </details>{% endfor %}
 </details>{% empty %}<p>No employee assignments yet.</p>{% endfor %}</div>
 </section>

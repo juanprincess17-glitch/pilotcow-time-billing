@@ -11,7 +11,7 @@
 <form id="quick25" hidden>{% csrf_token %}<div class="flex"><b>Workspace timer</b><button type="button" class="outline" aria-label="Close" id="close25">×</button></div>
 <div data-start hidden>
 <button type="button" hidden id="resume26" class="outline">Resume last task</button>
-<label>Client<input type="search" id="clientSearch26" placeholder="Find a client" hidden><select name="client" required></select></label>
+<label>Client<select name="client" required></select></label>
 <label>Task<input name="task" maxlength="240" list="recent26" placeholder="Search recent tasks or type a name"><datalist id="recent26"></datalist></label>
 <span class="pill" id="billing26">Select a client</span>
 <details><summary>＋ Optional work link</summary><input name="link" type="url" maxlength="2048" placeholder="https://" aria-label="Work link"></details>
@@ -22,7 +22,7 @@
 (()=>{
 const b=document.getElementById('float25'),f=document.getElementById('quick25'),start=f.querySelector('[data-start]'),stop=f.querySelector('[data-stop]'),msg=f.querySelector('small'),label=b.querySelector('span'),sel=f.elements.client;
 let running=null,epoch=0,pending=false,clients=[],recent=[],opener=b;
-const chips=document.getElementById('billing26'),resume=document.getElementById('resume26'),find=document.getElementById('clientSearch26'),task=f.elements.task,link=f.elements.link;
+const chips=document.getElementById('billing26'),resume=document.getElementById('resume26'),task=f.elements.task,link=f.elements.link;
 const launchers=document.querySelectorAll('.topTimer26');
 function clientChanged(){
  const c=clients.find(([id])=>String(id)===sel.value);
@@ -31,18 +31,18 @@ function clientChanged(){
 }
 function options(saved){
  sel.replaceChildren(new Option('Select client',''));
- for(const [id,name,method] of clients)if(name.toLowerCase().includes(find.value.toLowerCase()))sel.add(new Option(name+(method==='Internal'?' · Internal':''),id));
+ for(const [id,name,method] of clients)sel.add(new Option(name+(method==='Internal'?' · Internal':''),id));
  if(saved)sel.value=saved;
  clientChanged();
 }
-sel.onchange=clientChanged;find.oninput=()=>options('');
+sel.onchange=clientChanged;
 resume.onclick=()=>{
- const [id,name,url]=recent[0];find.value='';options(id);task.value=name;link.value=url;link.closest('details').open=!!url;
+ const [id,name,url]=recent[0];options(id);task.value=name;link.value=url;link.closest('details').open=!!url;
  f.requestSubmit(f.querySelector('[value=start_timer]'));
 };
 for(const button of launchers)button.onclick=()=>{opener=button;b.click()};
 function showTime(time){
- for(const btn of launchers)btn.querySelector('span').textContent=time||(btn.closest('#dock26')?'Timer':'Start timer');
+ for(const btn of launchers)btn.querySelector('span').textContent=time||'Timer';
 }
 function tick(){
  b.classList.toggle('ticking',!!running);if(!running){label.textContent='';b.title='Start timer';showTime('');return}
@@ -61,7 +61,6 @@ async function sync(data){
  if(d.id)stop.querySelector('p').textContent=d.client+' · '+d.task;
  else{
  clients=d.clients;recent=d.recent||[];resume.hidden=!recent.length;resume.title=recent[0]?.[1]||'';
- find.hidden=clients.length<6;
  if(data){f.reset();link.closest('details').open=false;}
  options(sel.value);
  }

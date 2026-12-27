@@ -9,6 +9,7 @@ body.workspace{--slate:#66748e;--line:#e3e6ef;--ink:#28233c;--plum:#552971;--vio
 .workspace button,.workspace .outline,.workspace a.cta{font-family:inherit;font-size:13px;font-weight:600;border-radius:9px;box-shadow:none;line-height:1.35}
 .workspace button:where(:not(.outline):not([class])),.workspace a.cta,.workspace button.cta{background:var(--pink);color:#fff}
 .workspace .outline{border-color:#dcdfea;color:#542375;background:white}
+.workspace .tabs .outline.selected{color:white;background:var(--plum);border-color:var(--plum);font-weight:700}
 .workspace :is(input,textarea,select){font-family:inherit;font-size:14px;border-radius:9px;border-color:#dce1ee;max-width:100%}
 .workspace :focus-visible{outline:3px solid #9c69d0;outline-offset:2px}
 .workspace :is(th,td){font-size:13px;padding:13px 15px;border-color:#edf0f6;vertical-align:middle}
@@ -19,7 +20,6 @@ body.workspace{--slate:#66748e;--line:#e3e6ef;--ink:#28233c;--plum:#552971;--vio
 .workspace svg.ico26{width:17px;height:17px;stroke-width:1.8;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;display:inline-block;flex-shrink:0;vertical-align:-3px}
 #bar26{background:white;display:flex;align-items:center;gap:13px;padding:0 30px;height:65px;border-bottom:1px solid var(--line);margin-left:240px}
 #bar26 .crumb26{font-size:13px;color:var(--slate);margin-right:auto}
-#bar26 .topTimer26{padding:9px 15px;gap:7px;background:#f7f6fc;color:var(--plum);border:1px solid var(--line);font-variant-numeric:tabular-nums}
 #bar26 button#bell22{position:relative;inset:auto;color:#634777;background:transparent;padding:0}
 .workspace #alerts22{inset:60px 20px auto auto}
 .profile26{width:34px;height:34px;background:var(--violet);color:var(--plum);border-radius:50%;display:grid;place-items:center;text-transform:uppercase;font-size:13px}
@@ -57,6 +57,13 @@ body.workspace{--slate:#66748e;--line:#e3e6ef;--ink:#28233c;--plum:#552971;--vio
 .metrics26>div,.bank26{min-width:0;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:white;line-height:1.5;font-size:13px;color:var(--slate)}
 .metrics26>div>b,.bank26>b{display:block;font-size:clamp(18px,1.55vw,24px);color:var(--ink);font-variant-numeric:tabular-nums}
 .metrics26 .ico26{margin-right:6px;color:#76449d}
+/* Cap bank accounts at four columns and keep the actions aligned within each row. */
+.workspace [data-panel26="bank-accounts"]>.metrics26{
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(232px,22%)),1fr));
+}
+[data-panel26="bank-accounts"]>.metrics26>div{display:flex;flex-direction:column}
+[data-panel26="bank-accounts"]>.metrics26>div>span{flex:1;margin-bottom:6px}
+[data-panel26="bank-accounts"]>.metrics26>div>.row26{margin-top:14px}
 .scroll26{max-width:100%;overflow:auto}.scroll26 table{width:100%;border-collapse:collapse}
 .scroll26 tbody tr:hover{background:#fbfaff}
 .num26{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
@@ -85,7 +92,7 @@ body:has(dialog.box26[open]){overflow:hidden}
 .workspace .user{margin-left:12px}.workspace .user summary span{display:none}
 #bar26{margin:0;height:48px;padding:0 4%;gap:6px}
 .workspace main.wrap{margin:18px auto 100px;max-width:94%}
-#bar26 .profile26,#bar26 .topTimer26{display:none}
+#bar26 .profile26{display:none}
 #dock26{display:flex;position:fixed;bottom:0;left:0;right:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:white;border-top:1px solid var(--line);z-index:35}
 #dock26 :is(a,button){flex:1;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;color:var(--plum);background:none;border:none;font-size:12px;font-weight:600;padding:3px}
 #timer25 #float25{display:none}
@@ -99,7 +106,6 @@ body:has(#quick25:not([hidden])):before{content:"";background:#28103b55;position
 .target26{min-width:100px}
 .daily25 .target26 progress{margin:0;display:block;width:110px}
 #quick25 summary{font-size:13px;margin:10px 0}
-#quick25 #clientSearch26{margin-bottom:6px}
 #quick25 #resume26{width:100%;margin:10px 0 2px}
 #sheetTabs26{margin-top:0}
 @media(max-width:600px){.person26 .target26{order:5;width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px}.workspace .submit26{position:fixed;bottom:74px;right:14px;z-index:22}}
@@ -155,3 +161,39 @@ body:has(#quick25:not([hidden])):before{content:"";background:#28103b55;position
 .workspace .tabs26 button[disabled]{opacity:.65;cursor:default}
 
 #dock26 .topTimer26 span{font:600 12px/1.5 Inter,'Segoe UI',Arial,sans-serif!important}
+
+/* Keep each assignment and its deadline actions on a shared center line. */
+.learn :is(.assignment-list,.assignment-review){container-type:inline-size}
+.learn .assignment-review{padding:10px}
+.learn .assignment-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;align-items:center;gap:12px}
+.learn .assignment-controls,.learn .assignment-deadline,.learn .assignment-deadline label{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin:0}
+.learn .assignment-controls form{margin:0;min-width:0}
+.learn .assignment-controls input[type=date]{margin:0;width:152px;height:42px;box-sizing:border-box}
+.learn .assignment-controls button{margin:0;min-height:42px;height:auto;padding:9px 14px}
+.learn .assignment-history{grid-column:1/-1;text-align:right}
+.learn .assignment-history small{display:block;margin:4px 0}
+@container (max-width: 884px){
+ .learn .assignment-row{grid-template-columns:1fr 1fr}
+ .learn .assignment-row .assignment-controls{grid-column:1/-1;justify-content:flex-start}
+ .learn .assignment-history{text-align:left}
+}
+@container (max-width: 560px){
+ .learn .assignment-row{grid-template-columns:minmax(0,1fr);gap:5px}
+ .learn .assignment-controls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:stretch;gap:8px;margin-top:6px}
+ .learn .assignment-deadline{display:contents}
+ .learn .assignment-deadline label{grid-column:1/-1;justify-content:space-between}
+ .learn .assignment-controls input[type=date]{flex:1;max-width:210px}
+ .learn .assignment-controls button{width:100%;height:100%;padding:8px 4px;font-size:13px}
+}
+
+.workspace .metrics26.renewal-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:650px){
+ .workspace .metrics26.renewal-summary{grid-template-columns:1fr}
+ .renewal-summary>div{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+}
+
+.bf .rate-dates{display:block;margin:-6px 0 18px}
+.bf .renewal-state[data-state="Upcoming"]{color:#4c246d;background:#ede8fc}
+.bf .renewal-state[data-state="Due today"]{color:#874602;background:#fff0d1}
+.bf .renewal-state[data-state="Overdue"]{color:#9c1636;background:#ffe9ec}
+.bf .renewal-state[data-state="Scheduled"]{color:#215d8d;background:#e4f3ff}

@@ -89,7 +89,7 @@ setInterval(async () => {
 {% if note.rank > 1 %}<button class="outline" name="action" value="move_first" style="padding:5px 8px;font-size:12px" aria-label="Move task {{note.rank}} to top">Move to top</button>{% endif %}
 {% endif %}</form>
 {% endif %}
-<button type="button" class="pick26" aria-haspopup="dialog">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {% if note.series_key %}↻ {% endif %}{{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</button>
+<button type="button" class="pick26{% if note %} task-summary{% endif %}" aria-haspopup="dialog">{% if note %}<span class="pill green">{{note.client|default:"General"}}</span> {% if note.series_key %}↻ {% endif %}{{note.body|truncatechars:90}} · Edit{% if note.day < note_day %}<small>Assigned {{note.day|date:"M j, Y"}}</small>{% endif %}{% include 'deadline.html' %}{% else %}<b>＋ Add task</b>{% endif %}</button>
 <dialog class="modal26" {% if note %}id="task-{{note.pk}}"{% else %}id="new25-{{key}}"{% endif %} {% if form.errors %}data-invalid{% endif %} aria-label="Task for {{name}}">
 <div class="flex"><h2>{% if note %}Edit{% else %}Add{% endif %} task</h2><button class="outline" type="button" onclick="this.closest('dialog').close()" aria-label="Close">×</button></div>
 <span class="pill">{{name}}</span>{{form.non_field_errors}}

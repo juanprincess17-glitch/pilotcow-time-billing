@@ -1,0 +1,7 @@
+{% for due,sub in events %}
+<div class="line flex">
+  <div>{{sub.vendor}}<small>{% if due < today %}Overdue{% elif due == today %}Due today{% else %}Upcoming{% endif %} · {{due|date:"M j, Y"}}</small></div>
+  <b>{{sub.currency}} {{sub.amount|floatformat:"-4g"}}</b>
+  <a class="outline mini" href="?page=Ledger&month={{due|date:'Y-m'}}&add=Expense&plan={{sub.pk}}&due={{due|date:'Y-m-d'}}">Record payment</a>
+</div>
+{% empty %}<small>No unpaid renewals in this period.</small>{% endfor %}

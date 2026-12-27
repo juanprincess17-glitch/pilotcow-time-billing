@@ -180,11 +180,27 @@ class BankForm(forms.ModelForm):
 
 
 class PlanForm(forms.ModelForm):
+    next_due = forms.DateField(label="Next due date", widget=forms.DateInput(attrs={"type":"date"}))
+    expected_due = forms.DateField(widget=forms.HiddenInput)
+
     class Meta:
         model = Subscription
         fields = ["vendor","owner_name","account","currency","amount","frequency","starts","state"]
         widgets = {"starts":forms.DateInput(attrs={"type":"date"})}
         labels = {"starts":"First renewal","amount":"Usual charge"}
+
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        plan = self.instance
+        if not plan.pk:
+            self.fields.pop("next_due")
+            self.fields.pop("expected_due")
+            return
+        self.fields["starts"].disabled = True
+        self.fields["starts"].label = "Original first renewal"
+        self.paid = paid_cycles(plan.pk)
+        self.current_due = next_unpaid(plan, self.paid)
+        self.initial.update(next_due=self.current_due, expected_due=self.current_due)
 
     def clean(self):
         data = super().clean()
@@ -193,6 +209,31 @@ class PlanForm(forms.ModelForm):
             self.add_error("amount","Use a positive amount in the selected currency.")
         if data.get("starts") and not 1900 <= data["starts"].year <= 9998:
             self.add_error("starts","Check the year.")
+        plan = self.instance
+        if not plan.pk or self.errors:
+            return data
+        if data["expected_due"] != self.current_due:
+            raise forms.ValidationError("The next renewal changed. Reload this plan before saving.")
+        new = data["next_due"]
+        if new == self.current_due and data["frequency"] == plan.frequency:
+            return data
+        if not 1900 <= new.year <= 9998:
+            self.add_error("next_due","Check the year.")
+            return data
+        # A schedule change never moves, relinks, or obscures a paid cycle.
+        if any(period >= min(new, self.current_due).replace(day=1) for _,period in self.paid):
+            self.add_error("next_due","Choose a date after the last paid billing month. Paid cycles cannot be moved.")
+            return data
+        # Close the previous schedule at the last paid date. Rescheduling
+        # across several months must not create phantom charges in the gap.
+        segments = plan.schedule or [[plan.starts.isoformat(), plan.frequency, None]]
+        start, interval, _ = segments[-1]
+        history = segments[:-1]
+        if date.fromisoformat(start) < self.current_due:
+            history.append([start, interval, self.current_due.isoformat()])
+        # Even if the first payment is still outstanding, keep the original
+        # start date on file and only change the schedule going forward.
+        plan.schedule = [*history, [new.isoformat(), data["frequency"], None]]
         return data
 
 
@@ -341,10 +382,11 @@ class PaymentForm(forms.ModelForm):
         amount=d.get("amount")
         if amount is None:
             return d
-        # A posted expense keeps its original renewal identifier. The cash
-        # report uses the actual payment day, even for late/early settlements.
-        if row._state.adding and row.subscription_id and row.renewal and day and day.replace(day=1)!=row.renewal.replace(day=1):
-            self.add_error("day","Use a payment date in the renewal month.")
+        if row.subscription_id and day:
+            if row.pk and day != row.day:
+                self.add_error("day","The original subscription payment date cannot be changed.")
+            elif not row.pk and (not row.renewal or day.replace(day=1) != row.renewal.replace(day=1)):
+                self.add_error("day","Use a payment date in the renewal month.")
         if amount<=0 or money(amount,d.get("currency"))!=amount:
             self.add_error("amount","Use a positive amount with valid currency precision.")
         if row.invoice_id and converted_fee(self,d,row.invoice)+row.commission>=amount:
@@ -386,19 +428,42 @@ class PaymentForm(forms.ModelForm):
             d["php"]=money(amount-row.commission,"PHP")
         if d.get("php") is None or d["php"]<0 or (not d["php"] and amount!=row.commission):
             self.add_error("php","Enter the posted peso value.")
+        if row.pk and row.subscription_id:
+            # Allow receipt, category and note updates without changing the
+            # booked charge. A missing PHP conversion can still be supplied.
+            for field in ("currency", "amount", "fee", "php"):
+                original = getattr(row, field)
+                if original is not None and field in d and d[field] != original:
+                    self.add_error(field, "The posted subscription payment cannot be changed.")
         return d
 
 
-def occurrences(plan, through):
-    if plan.state!="Active":
+def paid_cycles(plan_id=None):
+    # Older entries may point at a later renewal. Trust the posted expense
+    # month, scoped to its subscription, without rewriting the stored link.
+    rows = CashEntry.objects.filter(kind="Expense", void=False, subscription__isnull=False)
+    if plan_id is not None:
+        rows = rows.filter(subscription_id=plan_id)
+    return {(pk, day.replace(day=1)) for pk,day in rows.values_list("subscription_id","day")}
+
+
+def occurrences(plan, through, *, include_inactive=False):
+    if plan.state != "Active" and not include_inactive:
         return
-    step=0
-    while True:
-        due=month_shift(plan.starts,step)
-        if due>through:
-            break
-        yield due
-        step+=plan.frequency
+    segments = plan.schedule or [[plan.starts.isoformat(), plan.frequency, None]]
+    for start, interval, stop in segments:
+        anchor = date.fromisoformat(start)
+        end = min(through,date.fromisoformat(stop)-timedelta(days=1)) if stop else through
+        months = (end.year-anchor.year)*12 + end.month-anchor.month
+        for offset in range(0, months+1, interval):
+            due = month_shift(anchor, offset)
+            if due <= end:
+                yield due
+
+
+def next_unpaid(plan, posted):
+    return next((d for d in occurrences(plan,date.max,include_inactive=True)
+                 if (plan.pk,d.replace(day=1)) not in posted), None)
 
 
 def fmt(value):
@@ -480,7 +545,7 @@ def forms_for(r,kind,pk,first,today):
         obj=get(BankAccount,pk=pk) if pk else BankAccount()
         return BankForm(data,instance=obj)
     if kind=="plan":
-        obj=get(Subscription,pk=pk) if pk else Subscription(starts=today)
+        obj=get(Subscription.objects.select_for_update(),pk=pk) if pk else Subscription(starts=today)
         form=PlanForm(data,instance=obj)
     else:
         if pk:
@@ -492,7 +557,7 @@ def forms_for(r,kind,pk,first,today):
                 obj.title="Wise withdrawal"
                 obj.currency="USD"
             if "plan" in r.GET:
-                sub=get(Subscription,pk=r.GET["plan"],state="Active")
+                sub=get(Subscription.objects.select_for_update(),pk=r.GET["plan"],state="Active")
                 due=date.fromisoformat(r.GET["due"])
                 if due not in occurrences(sub,today+timedelta(days=366)):
                     raise Http404
@@ -504,6 +569,68 @@ def forms_for(r,kind,pk,first,today):
             form.fields["destination"].queryset=BankAccount.objects.filter(Q(archived=False)|Q(pk=obj.destination_id))
     form.fields["account"].queryset=BankAccount.objects.filter(Q(archived=False)|Q(pk=obj.account_id))
     return form
+
+
+def subscription_costs(active, today):
+    """Annualize each recurring price at its original frequency before rounding."""
+    from .models import ExchangeRate
+
+    period = today.strftime("%Y-%m")
+    foreign = {p.currency for p in active if p.amount} - {"PHP"}
+    rates = {"PHP": Decimal(1)}
+    rate_dates = {}
+    if foreign:
+        # Reporting rates are units per USD. Use pairs from the same month.
+        saved = defaultdict(dict)
+        for month, code, units in ExchangeRate.objects.filter(
+                month__lte=period, currency__in=foreign | {"PHP"}, units__gt=0
+        ).values_list("month","currency","units"):
+            saved[month][code] = units
+        for month in sorted(saved, reverse=True):
+            units = saved[month]
+            if "PHP" in units:
+                units["USD"] = Decimal(1)
+                for code in foreign.intersection(units).difference(rates):
+                    rates[code] = units["PHP"] / units[code]
+                    rate_dates[code] = date.fromisoformat(month+"-01").strftime("%b %Y")
+        # A recorded expense supplies a direct PHP rate if no reporting pair exists.
+        for code in foreign.difference(rates):
+            payment = CashEntry.objects.filter(kind="Expense", currency=code, void=False,
+                day__lte=today, php__gt=0, amount__gt=0, commission=0
+            ).order_by("-day","-pk").values_list("php","amount","day").first()
+            if payment:
+                rates[code] = payment[0] / payment[1]
+                rate_dates[code] = payment[2].strftime("%b %d, %Y")
+
+    missing = sorted(foreign.difference(rates))
+    annual = monthly = None
+    if not missing:
+        total = sum((plan.amount * rates[plan.currency] * (12 // plan.frequency)
+                     for plan in active if plan.amount), Decimal(0))
+        annual, monthly = money(total,"PHP"), money(total/12,"PHP")
+    return dict(monthly=monthly, annual=annual, missing=missing, period=period,
+                rate_dates=sorted(rate_dates.items()))
+
+
+def pending_renewals(plans, posted, start, end):
+    return sorted(((due,plan) for plan in plans for due in occurrences(plan,end)
+                   if start <= due and (plan.pk,due.replace(day=1)) not in posted),
+                  key=lambda item:item[0])
+
+
+def renewal_status(plan, today, horizon):
+    if plan.state != "Active":
+        return plan.state
+    if not plan.next_due:
+        return "Active"
+    if plan.next_due < today:
+        return "Overdue"
+    if plan.next_due == today:
+        return "Due today"
+    if plan.next_due <= horizon:
+        return "Upcoming"
+    first = date.fromisoformat(plan.schedule[0][0]) if plan.schedule else plan.starts
+    return "Scheduled" if first > today else "Active"
 
 
 def payables(upcoming, first, today):
@@ -566,8 +693,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         response["Content-Disposition"]=content_disposition_header(True,doc.name)
         response["X-Content-Type-Options"]="nosniff"
         return response
-    import_paid()
-    prepare_chart()
+    if page != "Renewals":
+        import_paid()
+        prepare_chart()
     base=f"/?page={page}&month={month}"
     if page=="Expenses" and "documents" in q and r.method=="GET":
         from . import expense_docs
@@ -626,9 +754,10 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         obj=form.instance
         if r.method=="POST" and form.is_valid():
             if isinstance(obj,CashEntry):
-                if obj.subscription_id and CashEntry.objects.filter(
-                        subscription=obj.subscription,renewal=obj.renewal,void=False).exclude(pk=obj.pk).exists():
-                    raise ValueError("This renewal was already recorded.")
+                if obj.subscription_id and not obj.pk and (
+                        obj.subscription_id, obj.day.replace(day=1)) in paid_cycles(obj.subscription_id):
+                    form.add_error(None, "This billing cycle already has a recorded payment.")
+                    return render(r,"business.html",locals())
                 obj.revision+=1
                 month=obj.day.strftime("%Y-%m")
                 base=f"/?page=Ledger&month={month}"
@@ -647,6 +776,19 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
             else:
                 messages.success(r,"Saved.")
             return redirect(base)
+        return render(r,"business.html",locals())
+
+    if page=="Renewals":
+        plans=list(Subscription.objects.order_by("vendor","pk"))
+        active=[p for p in plans if p.state=="Active"]
+        posted=paid_cycles()
+        horizon=today+timedelta(days=29)
+        for plan in plans:
+            plan.next_due=next_unpaid(plan,posted) if plan.state=="Active" else None
+            plan.renewal_status=renewal_status(plan,today,horizon)
+        upcoming=pending_renewals(active,posted,first,nxt-timedelta(days=1))
+        next_30=pending_renewals(active,posted,today,horizon)
+        costs=subscription_costs(active,today)
         return render(r,"business.html",locals())
 
     if page=="Accounts":
@@ -700,32 +842,10 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     accounts=BankAccount.objects.order_by("archived","name")
     for bank in accounts:
         bank.files=bank.financefile_set.defer("encrypted").filter(month=month)
-    plans=Subscription.objects.filter(starts__lt=nxt).select_related("account").order_by("vendor")
-    posted=set(CashEntry.objects.filter(void=False,subscription__isnull=False).values_list("subscription_id","renewal"))
-    upcoming=[]
-    for plan in plans:
-        for due in occurrences(plan,nxt-timedelta(days=1)):
-            if (plan.pk,due) not in posted and first<=due<nxt:
-                upcoming.append((due,plan))
-    upcoming.sort(key=lambda pair:pair[0])
     if page in ("Finance","Expenses"):
+        plans=Subscription.objects.filter(state="Active").select_related("account")
+        upcoming=pending_renewals(plans,paid_cycles(),first,nxt-timedelta(days=1))
         ap=payables(upcoming,first,today)
-    if page=="Renewals":
-        equivalents=defaultdict(Decimal)
-        horizon=today+timedelta(days=29)
-        next_30=[]
-        for plan in Subscription.objects.filter(state="Active",starts__lte=horizon):
-            for renewal in occurrences(plan,horizon):
-                if today<=renewal<=horizon and (plan.pk,renewal) not in posted:
-                    next_30.append((renewal,plan))
-        next_30.sort(key=lambda pair:pair[0])
-        for plan in plans:
-            if plan.state=="Active":
-                equivalents[plan.currency]+=plan.amount/plan.frequency
-                after=max(plan.starts,first)
-                plan.next_due=next((d for d in occurrences(plan,month_shift(after,24))
-                                    if d>=first and (plan.pk,d) not in posted),None)
-        commitments=[(currency,cost,cost*12) for currency,cost in sorted(equivalents.items())]
     if page=="Banks":
         for bank in accounts:
             bank.transactions=[e for e in rows if bank.pk in (e.account_id,e.destination_id)]

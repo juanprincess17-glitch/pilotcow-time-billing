@@ -365,4 +365,65 @@ class AutomaticAccountTests(TestCase):
         self.assertEqual((row.category,row.day,row.renewal,row.subscription_id,row.php),
                          ("Accounting fees",paid,due,plan.pk,4000))
         self.assertEqual(CashEntry.objects.count(),1)
-        self.assertEqual(self.client.get("/?page=Renewals&month=2027-01").context["upcoming"],[])
+        self.assertEqual(self.client.get("/?page=Renewals&month=2027-01").context["upcoming"],[(due,plan)])
+
+
+class SubscriptionSummaryTests(TestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create(username='admin',is_staff=True))
+        self.today = date(2026,12,18)
+        self.url = '/?page=Renewals&month=2026-12'
+
+    def plan(self, currency, amount, frequency, day, state='Active'):
+        from datetime import timedelta
+        return Subscription.objects.create(vendor='Subscription',currency=currency,amount=amount,
+            starts=self.today+timedelta(days=day),frequency=frequency,state=state)
+
+    @patch('log.business.localday',return_value=date(2026,12,18))
+    def test_three_cards_mix_cycles_and_currencies(self, clock):
+        from .models import ExchangeRate
+        for code,units in [('PHP',60),('INR',90),('EUR',1)]:
+            ExchangeRate.objects.create(currency=code,units=units,month='2026-12')
+        self.plan('PHP',125,1,0)
+        self.plan('USD',10,3,29)
+        self.plan('EUR',20,12,30)
+        paid=self.plan('INR',90,1,1)
+        CashEntry.objects.create(kind='Expense',amount=90,currency='INR',php=59,
+            day=self.today,subscription=paid,renewal=paid.starts)
+        self.plan('PHP',500,1,4,'Paused')
+        self.plan('PHP',900,1,5,'Cancelled')
+        page=self.client.get(self.url)
+        self.assertContains(page,'2 renewals')
+        self.assertContains(page,'₱485.00')
+        self.assertContains(page,'₱5,820.00')
+        self.assertNotContains(page,'Monthly equivalent')
+        self.assertContains(page,'Estimated annual commitment')
+        self.assertContains(page,'USD Dec 2026')
+
+    @patch('log.business.localday',return_value=date(2026,12,18))
+    def test_rate_gap_and_recorded_expense(self,clock):
+        self.plan('PHP',800,1,1)
+        self.plan('EUR',15,1,2)
+        page=self.client.get(self.url)
+        self.assertContains(page,'Rate needed',count=2)
+        self.assertContains(page,'Set exchange rates')
+        for day,php,void in [(17,625,False),(18,750,True)]:
+            CashEntry.objects.create(kind='Expense',day=date(2026,12,day),php=php,amount=10,
+                currency='EUR',void=void)
+        page=self.client.get(self.url)
+        self.assertEqual(page.context['costs']['monthly'],1737.5)
+        self.assertEqual(page.context['costs']['annual'],20850)
+        self.assertNotContains(page,'Rate needed')
+        self.assertContains(page,'EUR Dec 17, 2026')
+
+    @patch('log.business.localday',return_value=date(2026,12,18))
+    def test_empty_and_single_renewal(self,clock):
+        page=self.client.get(self.url)
+        self.assertContains(page,'0 renewals')
+        self.assertContains(page,'₱0.00',count=2)
+        self.plan('PHP',500,12,4)
+        self.plan('EUR',30,12,45)
+        page=self.client.get(self.url)
+        self.assertContains(page,'1 renewal</b>')
+        self.assertContains(page,'PHP 500')
+        self.assertContains(page,'Rate needed',count=2)

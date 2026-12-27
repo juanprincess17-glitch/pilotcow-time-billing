@@ -406,6 +406,8 @@ class BankAccount(m.Model):
 
 
 class Subscription(m.Model):
+    # Earlier schedule segments preserve the original dates if a charge is voided.
+    schedule = m.JSONField(default=list, blank=True, editable=False)
     owner_name = m.CharField(max_length=90,blank=True)
     vendor = m.CharField(max_length=120)
     currency = m.CharField(max_length=3, choices=CURRENCIES, default="USD")
@@ -461,7 +463,11 @@ class CashEntry(m.Model):
         constraints = [
             m.UniqueConstraint(fields=[field], condition=m.Q(void=False), name="active_cash_"+field)
             for field in ("payroll",)
-        ] + [m.UniqueConstraint(fields=["invoice","installment"],condition=m.Q(void=False),name="unique_receipt"),m.UniqueConstraint(fields=["subscription","renewal"],condition=m.Q(void=False),name="active_renewal")]
+        ] + [m.UniqueConstraint(fields=["invoice","installment"],condition=m.Q(void=False),name="unique_receipt"),m.UniqueConstraint(
+            fields=["subscription", "renewal"],
+            condition=m.Q(void=False, day__year=m.F("renewal__year"), day__month=m.F("renewal__month")),
+            name="active_renewal_in_cycle",
+        )]
 
     @property
     def rate(self):
