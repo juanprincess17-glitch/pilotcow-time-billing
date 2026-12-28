@@ -26,6 +26,8 @@
 {% if staff %}
 <details {% if action == 'request_nda' or action == 'preview_nda' %}open{% endif %}><summary>Request an NDA signature</summary>
 <p>Use the PilotCow contractor agreement. Review the legal entity, exclusivity and jurisdiction clauses before requesting a signature.</p>
+<p class="nda-status"><b>{{config.company}}</b> · {{config.location}}
+{% if can_configure %} · <a href="?page=Documents&amp;tab=templates#settings26">Edit company details</a>{% endif %}</p>
 <form method="post" onsubmit="return event.submitter?.value==='preview_nda'||confirm('Request this employee’s signature in PilotCow?')">{% csrf_token %}
 <div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
 <label>Effective date<input name="effective" type="date" value="{{effective_today|date:'Y-m-d'}}" required></label></div>

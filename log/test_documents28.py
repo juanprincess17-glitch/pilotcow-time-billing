@@ -30,6 +30,39 @@ class Documents28(TestCase):
             self.assertEqual(len(pdf),pages)
             return " ".join(page.get_textpage().get_text_bounded() for page in pdf)
 
+    def test_nda_uses_saved_company_and_freezes_it_at_request(self):
+        settings = dict(action="configure", company="PilotCow Animation Studio",
+                        location="Jacinto St. Saranay Cabatuan, Isabela, Philippines",
+                        signatory="Test Signer", designation="Director")
+        self.assertEqual(self.client.post(self.url, settings).status_code, 302)
+        self.assertContains(self.client.get(self.url), settings["location"])
+        request = dict(self.request, address="Example Road, Cebu")
+        template = self.url+"&nda_template=pilotcow"
+
+        def check_company(response):
+            text = " ".join(self.pdf_text(response).split())
+            self.assertIn(settings["company"], text)
+            self.assertIn(settings["company"].upper(), text)
+            self.assertIn("principal place of business at "+settings["location"], text)
+            self.assertNotIn("PILOT COW STUDIO INC.", text)
+            self.assertIn("proper courts serving Cabatuan, Isabela, Philippines", text)
+            self.assertNotIn("Manila", text)
+            return text
+
+        check_company(self.client.get(template))
+        check_company(self.client.get(template+"&download"))
+        check_company(self.client.post(self.url, dict(request, action="preview_nda")))
+        link = self.client.post(self.url, request).url
+        doc = StaffDocument.objects.get()
+        self.assertIn(settings["location"], read(doc)["body"])
+        self.client.post(self.url, dict(settings, company="Other Company", location="Another address"))
+        self.assertIn("Another address", self.pdf_text(self.client.get(template)))
+        self.client.force_login(self.worker)
+        check_company(self.client.get(link+"&preview"))
+        sign = dict(action="sign", document=doc.pk, accept="yes", signature="Sam Reyes", password="example-28")
+        self.assertEqual(self.client.post(link, sign).status_code, 302)
+        self.assertIn("Philippine time", check_company(self.client.get(link+"&download")))
+
     def test_nda_request_sign_and_keep(self):
         preview=self.client.post(self.url,dict(self.request,action="preview_nda"))
         text=self.pdf_text(preview)

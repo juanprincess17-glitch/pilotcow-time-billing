@@ -105,7 +105,7 @@ def snapshot(employee, profile, sheet, pay, data, *, historical_date=None):
     ink = (base64.b64encode(cipher().decrypt(bytes(config.encrypted))).decode("ascii")
            if config.encrypted else "")
     return dict(
-        employee=employee.get_full_name().strip() or employee.username, employee_id=str(employee.pk),
+        employee=employee.get_full_name().strip() or employee.username, employee_id=employee.employee_identity.code,
         position=profile.official_position or profile.title or "—",
         department=data.get("department","").strip()[:60] or "—",
         joined=profile.employment_start.strftime("%b %d, %Y") if profile.employment_start else "—",
@@ -166,6 +166,8 @@ def render(s, *, preview=False, acknowledged=None):
     text(576,727,"PAYSLIP",25,True,purple,200,"right")
     text(576,704,s["period"],13,True,pink,200,"right")
     text(576,684,"Issued "+s["issued"],9,False,gray,215,"right")
+    if s.get("revision"):
+        text(576,669,"Reissued "+s["reissued"]+" · v"+str(s["revision"]),8,True,purple,208,"right")
     if s.get("historical"):
         text(305,714,"HISTORICAL PAYROLL",9,True,gray,155,"center")
     if preview:

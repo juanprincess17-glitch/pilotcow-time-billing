@@ -66,6 +66,7 @@
     </div>
     <span class="pill {% if slip.payment or slip.historical_paid_on %}green{% endif %}">{% if slip.payment or slip.historical_paid_on %}Released{% else %}Archived{% endif %}</span>
     <div class="actions">
+      {% if staff %}{% if slip.payment or slip.historical_paid_on %}<a class="outline" href="?page=Documents&amp;doc={{slip.pk}}&amp;edit_slip=1">{% include "ico26.html" with icon="edit" %}Edit payslip</a>{% endif %}{% endif %}
       <a href="?page=Documents&doc={{slip.pk}}&preview" target="_blank" rel="noopener">Preview</a>
       <a class="outline" href="?page=Documents&doc={{slip.pk}}&download" aria-label="Download PDF for {{slip.employee.get_full_name|default:slip.employee.username}}, {{slip.month}}">Download PDF ↓</a>
     </div>

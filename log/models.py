@@ -795,3 +795,21 @@ class FileRequest(m.Model):
     note = m.CharField(max_length=300, blank=True)
     document = m.OneToOneField(StaffDocument, null=True, on_delete=m.PROTECT)
     declined = m.BooleanField(default=False)
+
+
+class EmployeeIdentity(m.Model):
+    user = m.OneToOneField(User, primary_key=True, on_delete=m.CASCADE, related_name="employee_identity")
+    code = m.CharField(max_length=11, unique=True, editable=False)
+
+
+class PayslipRevision(m.Model):
+    """Encrypted copy of a superseded release, including its own acknowledgment."""
+    document = m.ForeignKey(StaffDocument, on_delete=m.PROTECT, related_name="revisions")
+    version = m.PositiveIntegerField()
+    encrypted = m.BinaryField()
+    signed = m.DateTimeField(null=True)
+    changed_by = m.ForeignKey(User, on_delete=m.PROTECT)
+    changed_at = m.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [m.UniqueConstraint(fields=["document", "version"], name="unique_payslip_revision")]

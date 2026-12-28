@@ -126,6 +126,9 @@ def sign(r):
     check(cache.incr(key)<=8,"Wait one minute before trying to sign again.")
     check(r.user.check_password(r.POST.get("password","")),"Check your password.")
     payload=read(doc)
+    if doc.kind=="Payslip" and payload.get("payslip",{}).get("revision"):
+        check(r.POST.get("revision")==str(payload["payslip"]["revision"]),
+              "The payslip has changed. Open the current PDF before signing.")
     doc.signed=timezone.now()
     payload.update(signature=signature,user_id=r.user.pk,stamp=doc.signed.isoformat(),
                    original=sha256(bytes(doc.encrypted)).hexdigest())
@@ -205,12 +208,13 @@ def screen(r,page,nav,admin_groups):
         if not staff or page!="Documents":
             raise PermissionDenied
         sample=r.GET["nda_template"]=="sample"
-        data=nda.template(sample)
+        config=None if sample else letters.defaults()
+        data=nda.template(sample,config=config)
         if "with_signature" in r.GET:
             if sample or "download" in r.GET:
                 raise PermissionDenied
             try:
-                nda.add_company_signature(data,u)
+                nda.add_company_signature(data,u,config)
             except ValueError as exc:
                 messages.error(r,str(exc))
                 return redirect("/?page=Documents&tab=templates#settings26")
@@ -246,6 +250,9 @@ def screen(r,page,nav,admin_groups):
     query={} if staff else dict(employee=u)
     docs=StaffDocument.objects.all() if staff else payslips.employee_documents(u)
     docs=docs.select_related("employee", "issuer").order_by("-created")
+    if page=="Documents" and "edit_slip" in r.GET:
+        from . import payslip_edits
+        return payslip_edits.edit(r,locals())
     requests=LeaveRequest.objects.filter(**query).select_related("employee","reviewer").defer("attachment").order_by("-id")
     if page=="Leave":
         from calendar import Calendar
@@ -278,7 +285,8 @@ def screen(r,page,nav,admin_groups):
         grid=[[(d,dates.get(d,[])) for d in week] for week in weeks]
     if page=="Documents" and not r.GET.get("doc"):
         counts={}
-        docs=list(docs.defer("encrypted").order_by("created","pk"))
+        from django.db.models import Count
+        docs=list(docs.defer("encrypted").annotate(corrections=Count("revisions")).order_by("created","pk"))
         for file in docs:
             key=(file.employee_id,file.month,file.kind)
             counts[key]=counts.get(key,0)+1
@@ -296,6 +304,8 @@ def screen(r,page,nav,admin_groups):
         slips=[]
         for doc_item in docs:
             if doc_item.kind=="Payslip":
+                if doc_item.corrections:
+                    doc_item.version=doc_item.corrections+1
                 doc_item.payment=released.get(doc_item.pk)
                 slips.append(doc_item)
                 if doc_item.historical_paid_on:
@@ -313,9 +323,9 @@ def screen(r,page,nav,admin_groups):
         if staff:
             file_requests=file_requests.filter(declined=False)
             people=people.select_related("profile")
+            config=letters.defaults()
             if not r.GET.get("doc"):
-                increase_config=letters.defaults()
-                increase_form=salary_letters.IncreaseForm(u,increase_config)
+                increase_form=salary_letters.IncreaseForm(u,config)
                 on_file={d.employee_id for d in agreements}
                 missing_nda=[person for person in people if person.pk not in on_file]
                 effective_today=letters.today()
@@ -324,7 +334,6 @@ def screen(r,page,nav,admin_groups):
             can_configure=owner(u)
             show_templates=r.GET.get("tab")=="templates"
             if can_configure:
-                config=letters.defaults()
                 settings_form=letters.SettingsForm(instance=config)
             if r.GET.get("prepare","").isdigit():
                 incoming=get(file_requests,pk=r.GET["prepare"])
@@ -348,10 +357,10 @@ def screen(r,page,nav,admin_groups):
                 else:
                     leave(r,staff)
             elif action in ("preview_increase","release_increase") and staff and not r.GET.get("doc"):
-                increase_form=salary_letters.IncreaseForm(u,increase_config,p)
+                increase_form=salary_letters.IncreaseForm(u,config,p)
                 show_slips=False
                 if increase_form.is_valid():
-                    result=salary_letters.prepare(u,increase_form,increase_config,preview=action=="preview_increase")
+                    result=salary_letters.prepare(u,increase_form,config,preview=action=="preview_increase")
                     if result is not None:
                         if action=="preview_increase":
                             return result
@@ -425,6 +434,15 @@ def screen(r,page,nav,admin_groups):
     if r.GET.get("doc","").isdigit() and page=="Documents":
         doc=get(docs,pk=r.GET["doc"])
         payload=read(doc)
+        if "revision" in r.GET:
+            if not staff or doc.kind!="Payslip" or not r.GET["revision"].isdigit():
+                raise PermissionDenied
+            prior=get(doc.revisions,version=int(r.GET["revision"]))
+            doc.signed=prior.signed
+            return pdf.document(download(doc,read(prior),False),{"preview":"1"})
+        if staff and payload.get("payslip"):
+            can_edit_slip=payslips.employee_documents(doc.employee).filter(pk=doc.pk).exists()
+            revisions=doc.revisions.defer("encrypted").select_related("changed_by").order_by("-version")
         if "preview" in r.GET and ("letter_pdf" in payload or "payslip" in payload or "nda_pdf" in payload):
             try:
                 return pdf.document(download(doc,payload,False),r.GET)

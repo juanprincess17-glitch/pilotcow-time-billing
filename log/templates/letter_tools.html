@@ -61,6 +61,7 @@ document.getElementById('id_signature').addEventListener('change',function(){
 });
 </script>
 <div class="pair25"><label>Company{{settings_form.company}}{{settings_form.company.errors}}</label><label>Place of issue{{settings_form.location}}{{settings_form.location.errors}}</label></div>
+<small>New contractor NDAs use the company name above and list the place of issue as its principal business address. Existing agreements keep their original details.</small>
 <div class="pair25"><label>Authorized signatory{{settings_form.signatory}}{{settings_form.signatory.errors}}</label><label>Position{{settings_form.designation}}{{settings_form.designation.errors}}</label></div>
 <small>New COEs, approved leave letters and payslips use this signature automatically. Choose whether to include it on each NDA or salary letter. Changing the signatory clears the previous signature. Existing PDFs stay unchanged.</small>
 {% if config.encrypted %}<label>{{settings_form.remove}} Remove signature and use printed name only</label>{% endif %}

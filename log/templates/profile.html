@@ -2,7 +2,7 @@
 <div class="settings profile-settings">
 <section class="identity">
 <div class="portrait"><span>{{u.first_name.0}}{{u.last_name.0}}</span>{% if profile.photo %}<img src="data:image/jpeg;base64,{{profile.photo}}" alt="Profile photo">{% endif %}</div>
-<h2>{{u.get_full_name}}</h2><small>@{{u.username}} · {% if u.is_staff %}Admin{% else %}Employee{% endif %}</small>
+<h2>{{u.get_full_name}}</h2>{% if not u.is_staff %}<small>Employee ID · {{u.employee_identity.code}}</small>{% endif %}<small>@{{u.username}} · {% if u.is_staff %}Admin{% else %}Employee{% endif %}</small>
 <div class="photo-controls"><a class="outline" href="?page=Profile&month={{month}}&edit_profile"><svg viewBox="0 0 24 24"><use href="#pen"/></svg>Edit profile</a></div>
 <p><a href="/password/">Change password</a>{% if u.is_staff %} · <a href="/backup/">Encrypted backup</a>{% endif %}</p>
 </section>
@@ -26,7 +26,7 @@
 <img id="portrait" alt="Profile photo" {% if profile.photo %}src="data:image/jpeg;base64,{{profile.photo}}"{% else %}hidden{% endif %}>
 <button type="button" aria-label="Choose a profile photo" class="camera" onclick="document.getElementById('id_picture').click()"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg></button>
 </div>
-<h2>{{u.get_full_name}}</h2><small>@{{u.username}}</small>
+<h2>{{u.get_full_name}}</h2>{% if not u.is_staff %}<small>Employee ID · {{u.employee_identity.code}}</small>{% endif %}<small>@{{u.username}}</small>
 <div hidden>{{profile_form.picture}}{{profile_form.remove}}</div>
 <div class="photo-controls"><button class="outline" type="button" id="choose">Choose photo</button><button class="erase" type="button" id="erase">Remove</button></div>
 <small id="photo-status" role="status">JPG or PNG · Up to 3 MB</small>{{profile_form.picture.errors}}

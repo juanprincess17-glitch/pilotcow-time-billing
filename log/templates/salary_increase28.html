@@ -27,7 +27,7 @@
 <label>{{increase_form.first_pay.label}}{{increase_form.first_pay}}{{increase_form.first_pay.errors}}</label>
 </div>
 <label>{{increase_form.note.label}}<small>Leave blank to use a general message of appreciation.</small>{{increase_form.note}}{{increase_form.note.errors}}</label>
-<small>Issued by {{increase_config.signatory}}, {{increase_config.designation}} · {{increase_config.company}}</small>
+<small>Issued by {{config.signatory}}, {{config.designation}} · {{config.company}}</small>
 {% if increase_form.use_signature %}<label>{{increase_form.use_signature}} {{increase_form.use_signature.label}}</label>{% endif %}
 <label>{{increase_form.verified}} {{increase_form.verified.label}}{{increase_form.verified.errors}}</label>
 <div class="actions">

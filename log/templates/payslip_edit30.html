@@ -1,0 +1,40 @@
+<a href="?page=Documents&amp;tab=payslips">← Monthly payslips</a>
+<section id="correction30">
+<style>
+#correction30{max-width:970px;margin:16px auto}
+#correction30 .summary30{display:flex;flex-wrap:wrap;gap:14px;padding:16px;background:#f7f4fb;border-radius:12px;margin:16px 0}
+#correction30 .summary30 div{flex:1 1 145px}
+#correction30 small{display:block;margin-bottom:4px}
+#correction30 .errorlist{color:#a81447}
+#correction30 .fields30{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:0 16px}
+#correction30 input,#correction30 select{max-width:100%;box-sizing:border-box}
+#correction30 .actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;border-top:1px solid #e5dfec;padding-top:16px}
+</style>
+<div class="row26"><h2>Edit payslip · {{original_slip.period}}</h2><span class="pill green">Paid</span></div>
+<div class="summary30">
+<div><small>Employee</small><b>{{original_slip.employee}}</b></div>
+<div><small>Employee ID</small><b>{{employee_code}}</b></div>
+<div><small>Payment date</small><b>{{original_slip.payday}}</b></div>
+<div><small>Net paid</small><b>PHP {{original_slip.net|floatformat:"2g"}}</b></div>
+</div>
+<p>The corrected PDF uses the company details below. Earnings, deductions and payment records stay unchanged.</p>
+<div class="row26"><div><b>{{config.company}}</b><small>{{config.location}}</small></div>
+{% if can_configure %}<a href="?page=Documents&amp;tab=templates#settings26">Edit company details</a>{% endif %}</div>
+<form method="post">{% csrf_token %}{{edit_form.stamp}}{{edit_form.stamp.errors}}{{edit_form.non_field_errors}}
+<div class="fields30">
+{% for field in edit_form.visible_fields %}{% if field.name != 'reason' and field.name != 'confirm' and field.name != 'use_signature' %}
+<label>{{field.label}}{{field}}{{field.errors}}</label>
+{% endif %}{% endfor %}
+</div>
+{% if edit_form.use_signature %}<label>{{edit_form.use_signature}} Include my saved signature · {{config.signatory}}, {{config.designation}}</label>
+{% elif can_configure %}<a href="?page=Documents&amp;tab=templates#settings26">Add a signature in letter settings</a>
+{% else %}<small>The corrected PDF will use the printed signatory name.</small>{% endif %}
+<label>Reason for correction{{edit_form.reason}}{{edit_form.reason.errors}}</label>
+<p>The employee will receive the updated version. The original stays in version history.{% if editing_slip.requested %} The employee must acknowledge the corrected version again.{% endif %}</p>
+<label>{{edit_form.confirm}} {{edit_form.confirm.label}}{{edit_form.confirm.errors}}</label>
+<div class="actions">
+<a class="outline" href="?page=Documents&amp;doc={{editing_slip.pk}}">Cancel</a>
+<button class="outline" name="action" value="preview_revision" formtarget="_blank">Preview PDF</button>
+<button class="cta" name="action" value="release_revision">Release correction</button>
+</div></form>
+</section>

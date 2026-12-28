@@ -47,27 +47,26 @@ c. The failure of either party to enforce any provision of this Agreement shall 
 ]
 
 
-def agreement(person, address, effective):
-    intro = ('This Non-Disclosure Agreement (the "Agreement") is entered into between Pilot Cow '
-             'Studio Inc. ("Pilot Cow"), having its principal place of business at Manila Philippines, '
+def agreement(person, address, effective, config):
+    intro = (f'This Non-Disclosure Agreement (the "Agreement") is entered into between {config.company} '
+             f'("Pilot Cow"), having its principal place of business at {config.location}, '
              f'and {person} ("Contractor"), having an address at {address}, on the Effective Date ({effective}).')
-    return dict(employee=person, intro=intro, terms=TERMS, effective=effective,
+    return dict(employee=person, company=config.company, intro=intro, terms=TERMS, effective=effective,
                 closing="IN WITNESS WHEREOF, the parties hereto have executed this Agreement as of the Effective Date.")
 
 
-def template(sample=False):
+def template(sample=False, *, config=None):
     if not sample:
-        return agreement("[Contractor name]", "[Contractor address]", "[Effective date]")
+        return agreement("[Contractor name]", "[Contractor address]", "[Effective date]", config or letters.defaults())
     return dict(employee="[Second Party]", effective="[Effective date]", sample=True, terms=SAMPLE,
                 intro='This Non-Disclosure Agreement (the "Agreement") is entered into as of [Effective date], by and between [First Party, address and email] and [Second Party, address and email].',
                 closing="IN WITNESS WHEREOF, the parties hereto have executed this Non-Disclosure Agreement as of the date mentioned while sign.")
 
 
-def add_company_signature(data, actor):
+def add_company_signature(data, actor, config):
     """Freeze the owner's chosen signature with the agreement before countersigning."""
     if not owner(actor):
         raise PermissionDenied
-    config = letters.defaults()
     if not config.encrypted:
         raise ValueError("Save a signature in Templates & signatures before using it on an NDA.")
     data["company_signer"] = {
@@ -142,7 +141,9 @@ def render_pdf(data, *, preview=False, signature="", stamp=""):
                 item.drawOn(c,82,y)
         if n==3:
             rule(205)
-            label(48,181,"FIRST PARTY" if sample else "PILOT COW STUDIO INC.",9,muted,True)
+            # Older pending requests predate the company snapshot. Keep their original party.
+            company = data.get("company", "Pilot Cow Studio Inc.")
+            label(48,181,"FIRST PARTY" if sample else company.upper(),9,muted,True,237)
             label(315,181,"SECOND PARTY" if sample else "CONTRACTOR",9,muted,True)
             signer = data.get("company_signer")
             if signer:
@@ -160,7 +161,7 @@ def render_pdf(data, *, preview=False, signature="", stamp=""):
             if signature:
                 when=datetime.fromisoformat(stamp).astimezone(letters.MANILA)
                 label(315,117,"Signed electronically with password confirmation",8,muted,False,248)
-                label(315,102,when.strftime("%d %B %Y, %I:%M %p Manila"),9,muted)
+                label(315,102,when.strftime("%d %B %Y, %I:%M %p Philippine time"),9,muted,False,248)
             else:
                 label(315,117,"Signature and date",9,muted)
         rule(52)
@@ -212,9 +213,10 @@ def prepare(r):
     address=" ".join(p.get("address","").split())
     if not employee.get_full_name().strip() or not address or len(address)>240:
         raise ValueError("Confirm the employee’s full name and enter an address of up to 240 characters.")
-    details=agreement(person,address,effective.strftime("%B %d, %Y"))
+    config=letters.defaults()
+    details=agreement(person,address,effective.strftime("%B %d, %Y"),config)
     if p.get("use_signature"):
-        add_company_signature(details, r.user)
+        add_company_signature(details, r.user, config)
     if p["action"]=="preview_nda":
         return response(render_pdf(details,preview=True),"PilotCow-NDA-preview",True)
     if not p.get("verified"):
@@ -222,7 +224,7 @@ def prepare(r):
     if StaffDocument.objects.filter(employee=employee,kind="NDA",requested=True,signed=None).exists():
         raise ValueError("A signature request is already pending for this employee.")
     raw=render_pdf(details)
-    body=[details["intro"]]+[f"{i}. {title}\n{content}" for i,(title,content) in enumerate(TERMS,1)]+[details["closing"]]
+    body=[details["intro"]]+[f"{i}. {title}\n{content}" for i,(title,content) in enumerate(details["terms"],1)]+[details["closing"]]
     return StaffDocument.objects.create(employee=employee,issuer=r.user,kind="NDA",
         title="Non-disclosure agreement",month=effective.strftime("%Y-%m"),requested=True,
         encrypted=encode(dict(employee=person,issued_by=name(r.user),body="\n\n".join(body),

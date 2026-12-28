@@ -209,3 +209,91 @@ class PayslipTests(TestCase):
         self.assertContains(self.client.post(self.url,dict(action="request_file",month=self.sheet.month,
             kind="Payslip")),"already available")
         self.assertEqual(FileRequest.objects.count(),1)
+
+    def test_edit_released_payslip_retains_payment_and_original(self):
+        from .models import CashEntry, LetterSettings
+        self.mark(self.sheet)
+        link=self.client.post(self.url,self.data).url
+        original=StaffDocument.objects.get()
+        original_payload=read(original)
+        self.assertEqual(original_payload["payslip"]["employee_id"],self.worker.employee_identity.code)
+        self.assertContains(self.client.get(self.url+"&tab=payslips"),"Edit payslip")
+        paid=Sheet.objects.values("paid_at","paid_summary","payslip_id","pay_details").get()
+        count=CashEntry.objects.count()
+        LetterSettings.objects.create(pk=1,company="Updated Studio",location="Cabatuan, Isabela")
+        edit=link+"&edit_slip=1"
+        response=self.client.get(edit)
+        self.assertContains(response,"Updated Studio")
+        data=dict(stamp=response.context["edit_form"].stamp,action="preview_revision",
+                  department="Accounts",position="Designer",method="Wise",days="19",base="100000",
+                  employee_id="fake",worked="31",net="999999",company="fake")
+        text=self.pdf_text(self.client.post(edit,data))
+        self.assertIn("PREVIEW ONLY",text)
+        self.assertIn("Updated Studio",text)
+        self.assertIn(self.worker.employee_identity.code,text)
+        self.assertEqual(StaffDocument.objects.get().encrypted,original.encrypted)
+        data["action"]="release_revision"
+        self.assertContains(self.client.post(edit,data),"Enter a reason")
+        data.update(confirm="on",reason="Correct the address")
+        self.assertEqual(self.client.post(edit,data).status_code,302)
+        self.assertContains(self.client.post(edit,data),"Reopen the editor")
+        self.assertEqual(StaffDocument.objects.count(),1)
+        self.assertEqual(original.revisions.get().encrypted,original.encrypted)
+        self.assertEqual(Sheet.objects.values("paid_at","paid_summary","payslip_id","pay_details").get(),paid)
+        self.assertEqual(CashEntry.objects.count(),count)
+        updated=read(StaffDocument.objects.get())["payslip"]
+        self.assertEqual(updated["department"],"Accounts")
+        for key in ("amounts","net","worked","payday","employee_id"):
+            self.assertEqual(updated[key],original_payload["payslip"][key])
+        from .notifications import employee_items
+        self.assertTrue(any(i["label"]=="Corrected payslip available" and i["url"]==link
+                            for i in employee_items(self.worker,date.today())))
+        self.assertContains(self.client.get(link),"Version history")
+        self.assertNotIn("Updated Studio",self.pdf_text(self.client.get(link+"&revision=1")))
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(edit).status_code,403)
+        self.assertEqual(self.client.post(edit,data).status_code,403)
+        self.assertEqual(self.client.get(link+"&revision=1").status_code,403)
+        self.assertNotContains(self.client.get(link),"Edit payslip")
+        self.assertIn("Updated Studio",self.pdf_text(self.client.get(link+"&download")))
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(link+"&download").status_code,404)
+
+    def test_historical_correction_and_acknowledgment(self):
+        link=self.client.post(self.url,dict(action="issue_history",employee=self.worker.pk,
+            month="2024-10",paid_on="2024-11-08",base="12345",verified="on",verified_amount="12345")).url
+        doc=StaffDocument.objects.get()
+        edit=link+"&edit_slip=1"
+        stamp=self.client.get(edit).context["edit_form"].stamp
+        data=dict(stamp=stamp,action="release_revision",department="Admin",worked=32,leave_days="1.5",
+                  joined="2020-03-04",hours="160h",confirm="on",reason="Add missing fields")
+        self.assertContains(self.client.post(edit,data),"exceeds the number")
+        self.assertEqual(self.client.post(edit,dict(data,worked=21)).status_code,302)
+        doc.refresh_from_db()
+        self.assertEqual(read(doc)["payslip"]["joined"],"Mar 04, 2020")
+        self.assertEqual(read(doc)["payslip"]["worked"],"21")
+        self.assertEqual(read(doc)["payslip"]["net"],"12345.00")
+        self.assertEqual(doc.historical_paid_on,date(2024,11,8))
+        self.assertEqual(Sheet.objects.count(),1)
+
+    def test_correction_requires_new_acknowledgment_and_keeps_prior_signature(self):
+        self.mark(self.sheet)
+        link=self.client.post(self.url,dict(self.data,request="yes")).url
+        doc=StaffDocument.objects.get()
+        self.worker.set_password("example-30")
+        self.worker.save()
+        self.client.force_login(self.worker)
+        sign=dict(action="sign",document=doc.pk,accept="yes",signature="Sample Employee",password="example-30")
+        self.assertEqual(self.client.post(link,sign).status_code,302)
+        self.client.force_login(self.admin)
+        edit=link+"&edit_slip=1"
+        stamp=self.client.get(edit).context["edit_form"].stamp
+        self.assertEqual(self.client.post(edit,dict(action="release_revision",stamp=stamp,department="Finance",
+                         confirm="on",reason="Add department")).status_code,302)
+        doc.refresh_from_db()
+        self.assertIsNone(doc.signed)
+        self.assertNotIn("signature",read(doc))
+        self.assertIn("Employee acknowledgment",self.pdf_text(self.client.get(link+"&revision=1")))
+        self.client.force_login(self.worker)
+        self.assertContains(self.client.post(link,sign),"payslip has changed")
+        self.assertEqual(self.client.post(link,dict(sign,revision="2")).status_code,302)

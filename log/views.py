@@ -1146,7 +1146,7 @@ def home(r):
             return redirect(f"/?page=Profile&month={month}")
         return render(r, "home.html", locals())
     if page == "Employees":
-        people = User.objects.filter(is_staff=False).order_by("first_name")
+        people = User.objects.filter(is_staff=False).select_related("profile", "employee_identity").order_by("first_name")
         person = (
             get(people, pk=int(q["person"])) if q.get("person", "").isdigit() else None
         )

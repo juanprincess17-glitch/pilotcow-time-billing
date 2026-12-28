@@ -41,7 +41,7 @@ def snapshot(key, *, separate=False):
             if separate and model in (models.FinanceFile, models.LessonChunk):
                 continue
             for row in model.objects.all():
-                if isinstance(row, (models.FinanceFile, models.LessonChunk, models.StaffDocument, models.LetterSettings)) and row.encrypted:
+                if isinstance(row, (models.FinanceFile, models.LessonChunk, models.StaffDocument, models.PayslipRevision, models.LetterSettings)) and row.encrypted:
                     row.encrypted = cipher().decrypt(bytes(row.encrypted))
                 if isinstance(row, models.Profile) and row.bank_data:
                     row.bank_data = cipher().decrypt(row.bank_data.encode()).decode()
@@ -61,12 +61,14 @@ def restore(key, data):
         row = obj.object
         if isinstance(row, models.Profile) and row.bank_data:
             row.bank_data = cipher().encrypt(row.bank_data.encode()).decode()
-        if isinstance(row, (models.FinanceFile, models.LessonChunk, models.StaffDocument, models.LetterSettings)) and row.encrypted:
+        if isinstance(row, (models.FinanceFile, models.LessonChunk, models.StaffDocument, models.PayslipRevision, models.LetterSettings)) and row.encrypted:
             row.encrypted = cipher().encrypt(bytes(row.encrypted))
         obj.save()
     from django.apps import apps
     from log.numbering import backfill
     backfill(apps)
+    from log import employee_ids
+    employee_ids.backfill(apps)
     if not User.objects.filter(is_staff=True, is_active=True).exists():
         raise ValueError("Missing administrator")
 
