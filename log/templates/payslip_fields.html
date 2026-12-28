@@ -1,5 +1,6 @@
 <fieldset hidden disabled id="payBreakdown" style="padding:18px;margin:14px 0;border:1px solid #e0d5ec;border-radius:14px;min-width:0">
 <legend style="font-size:16px;font-weight:700;color:#4c246d">Total pay · PHP</legend>
+<input type="hidden" name="payment_stamp" value="">
 <style>
 #payBreakdown .fig25{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;background:#f7f3fb;padding:15px;border-radius:10px}
 #payBreakdown .fig25 b{display:block;font-size:18px;color:#4c246d;font-variant-numeric:tabular-nums;margin-top:6px}
@@ -39,7 +40,8 @@ document.addEventListener('DOMContentLoaded',()=>{
    if(!payroll){for(const key of ['basic25','overtime25','gross25','net25'])output(key,'—');return}
    const base=cents(payroll.base),bonus=cents(payroll.bonus),gross=base+bonus+Array.from(box.querySelectorAll('[data-plus]')).reduce((n,x)=>n+cents(x.value),0);
    output('basic25',fmt(base));output('overtime25',fmt(bonus));output('gross25',fmt(gross));
-   preview.disabled=issue.disabled=gross<deductions;
+   preview.disabled=gross<deductions;
+   issue.disabled=!payroll.finalized||payroll.released||gross<deductions;
    box.querySelector('[value=save_pay]').disabled=payroll.finalized||gross<deductions;
    output('net25',gross<deductions?'Check deductions':fmt(gross-deductions));
  }
@@ -48,6 +50,7 @@ document.addEventListener('DOMContentLoaded',()=>{
    const active=(fields.template.selectedOptions[0]?.dataset.kind||fields.kind.value)==='Payslip';
    box.hidden=box.disabled=!active;
    output('textLabel25',active?'Optional note for the employee file (outside the PDF)':'Document text');
+   issue.textContent=active?'Release payslip':'Issue document';
    if(!active){issue.disabled=false;return}
    payroll=null;recalc();box.querySelector('[value=save_pay]').disabled=true;
    if(!fields.employee.value||!fields.month.value){status('Choose an employee and payroll month to load salary and overtime.');return}
@@ -58,8 +61,12 @@ document.addEventListener('DOMContentLoaded',()=>{
      if(v!==version)return;
      if(data.error){status(data.error);return}
      payroll=data;
-     box.querySelectorAll('input,select').forEach(x=>{x.value=data.details?.[x.name]||'';x.disabled=data.finalized});
-     status((data.finalized?'Finalized':'Approved')+' payroll · '+data.hours+' billable · Payment date '+data.payday);recalc();
+     box.querySelectorAll('input:not([type=hidden]),select').forEach(x=>{x.value=data.details?.[x.name]||'';x.disabled=data.finalized});
+     fields.payment_stamp.value=data.payment_stamp;
+     status(data.released?'This monthly payslip has already been released.':data.finalized?
+        'Paid · '+data.payday+' · Review the PDF before releasing it to the employee.':
+        'Approved · '+data.hours+' billable · Mark the worksheet paid to enable release.');
+     recalc();
    } catch {if(v===version)status('Could not load payroll. Check the month and try again.')}
  }
  box.addEventListener('input',recalc);

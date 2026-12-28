@@ -110,6 +110,10 @@ def payment(actor, p, month):
         sheet = get(Sheet.objects.select_for_update(), pk=int(p["id"]), month=month, status="Approved")
         if bool(sheet.paid_at) == paid:
             return
+        if paid:
+            from .models import StaffDocument
+            if StaffDocument.objects.filter(employee=sheet.owner,month=month,kind="Payslip",historical_paid_on__isnull=False).exists():
+                raise ValueError("A historical payment is already documented for this employee and month. Check the payslip before recording another payment.")
         summary = payroll(sheet)
         if paid and (Decimal(summary["total"]) < 0 or not summary["ready"] or summary["total"] != p.get("amount")):
             raise ValueError(
@@ -117,10 +121,13 @@ def payment(actor, p, month):
             )
         sheet.paid_summary = summary if paid else {}
         sheet.paid_at = now
-        sheet.save()
-        if paid and not sheet.owner.is_staff:
-            from .people25 import finalized_payslip
-            finalized_payslip(sheet,actor)
+        # Payment and publication are separate decisions. A reversal (or a
+        # legacy unpaid slip) must never publish a document on the next payment.
+        if sheet.payslip_id:
+            Event.objects.create(actor=actor, sheet=sheet,
+                detail=f"Archived payslip #{sheet.payslip_id} after payment status changed")
+        sheet.payslip = None
+        sheet.save(update_fields=["paid_summary","paid_at","payslip"])
         Event.objects.create(
             actor=actor,
             sheet=sheet,

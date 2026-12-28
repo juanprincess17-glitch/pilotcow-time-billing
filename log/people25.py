@@ -5,16 +5,16 @@ from datetime import datetime,date
 from hashlib import sha256
 from zoneinfo import ZoneInfo
 from django.db import transaction
+from django.views.decorators.cache import never_cache
 from django.core.exceptions import PermissionDenied
 from django.contrib.auth.models import User
 from django.contrib import messages
 from django.utils import timezone
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404 as get, render, redirect
-from . import finance, pdf, letters, payslips
+from . import finance, pdf, letters, payslips, nda, salary_letters
 from .business import owner
-from .models import FileRequest
-from .models import StaffTemplate,StaffDocument,LeaveRequest,Profile,Sheet
+from .models import Event, FileRequest, StaffTemplate, StaffDocument, LeaveRequest, Profile, Sheet
 
 KINDS=("Contract","COE","Payslip","Tax document","Other")
 MANILA=ZoneInfo("Asia/Manila")
@@ -39,6 +39,8 @@ def check(ok,message):
 
 @transaction.atomic
 def issue(r, preview=False, save_only=False):
+    if not r.user.is_staff:
+        raise PermissionDenied
     p=r.POST
     employee=get(User,pk=int(p["employee"]),is_active=True,is_staff=False)
     month=datetime.strptime(p["month"],"%Y-%m").strftime("%Y-%m")
@@ -60,6 +62,11 @@ def issue(r, preview=False, save_only=False):
         check(sheet and (sheet.paid_at or pay.get("ready")) and "total" in pay,
               "Select a month with an approved worksheet and configured pay.")
     if kind=="Payslip":
+        if not preview and not save_only:
+            check(sheet.paid_at, "Mark the worksheet paid before releasing a payslip.")
+            if "payment_stamp" in p:
+                check(p["payment_stamp"]==sheet.paid_at.isoformat(), "Payment changed. Review the current payroll before releasing.")
+            check(not sheet.payslip_id, "A payslip has already been released for this month.")
         details={key:p.get(key,sheet.pay_details.get(key,"")) for key in payslips.DETAIL_KEYS}
         slip=payslips.snapshot(employee,profile,sheet,pay,details)
         pay=dict(pay,total=slip["net"])
@@ -97,30 +104,19 @@ def issue(r, preview=False, save_only=False):
     if kind=="Payslip":
         sheet.payslip=doc
         sheet.save(update_fields=["payslip"])
+        Event.objects.create(actor=r.user, sheet=sheet, detail=f"Released payslip #{doc.pk} for {month}")
+        if not incoming:
+            incoming=FileRequest.objects.select_for_update().filter(employee=employee, kind=kind,
+                month=month, document=None, declined=False).first()
     if incoming:
         incoming.document=doc
         incoming.save(update_fields=["document"])
     return doc
 
 
-def finalized_payslip(sheet,actor):
-    profile=Profile.objects.filter(user=sheet.owner).first() or Profile()
-    slip=payslips.snapshot(sheet.owner,profile,sheet,sheet.paid_summary,sheet.pay_details)
-    doc=sheet.payslip
-    previous=read(doc).get("payslip",{}) if doc else {}
-    if not doc or any(slip[k]!=previous.get(k) for k in slip if k!="issued"):
-        doc=StaffDocument.objects.create(employee=sheet.owner,issuer=actor,kind="Payslip",month=sheet.month,
-            title="Payslip · "+sheet.period,encrypted=encode(dict(payslip=slip,employee=slip["employee"],
-            issued_by=name(actor),body=payslips.summary(slip))))
-        sheet.payslip=doc
-        sheet.save(update_fields=["payslip"])
-    FileRequest.objects.filter(employee=sheet.owner,kind="Payslip",month=sheet.month,
-                               declined=False,document=None).update(document=doc)
-
-
 @transaction.atomic
 def sign(r):
-    doc=get(StaffDocument.objects.select_for_update(),pk=int(r.POST["document"]),employee=r.user,
+    doc=get(payslips.employee_documents(r.user).select_for_update(),pk=int(r.POST["document"]),
             requested=True,signed=None)
     signature=r.POST.get("signature","").strip()
     check(signature==name(r.user) and r.POST.get("accept")=="yes","Type your full displayed name and confirm consent.")
@@ -133,13 +129,20 @@ def sign(r):
     doc.signed=timezone.now()
     payload.update(signature=signature,user_id=r.user.pk,stamp=doc.signed.isoformat(),
                    original=sha256(bytes(doc.encrypted)).hexdigest())
+    if doc.kind=="NDA":
+        check(payload["employee"]==name(r.user), "Your name has changed. Contact an admin to review the request.")
+        signed_pdf=nda.render_pdf(payload["nda"], signature=signature, stamp=payload["stamp"])
+        payload["signed_pdf"]=base64.b64encode(signed_pdf).decode()
     doc.encrypted=encode(payload)
     doc.save(update_fields=["signed","encrypted"])
 
 
 def download(doc,payload,original):
+    if doc.kind=="NDA":
+        data=payload["nda_pdf"] if original else payload.get("signed_pdf",payload["nda_pdf"])
+        return nda.response(base64.b64decode(data),f"PilotCow-NDA-{doc.pk}")
     if payload.get("letter_pdf"):
-        filename="COE" if doc.kind=="COE" else "Approved-leave"
+        filename={salary_letters.KIND:"Salary-Increase","COE":"COE"}.get(doc.kind,"Approved-leave")
         return HttpResponse(base64.b64decode(payload["letter_pdf"]),content_type="application/pdf",
             headers={"Content-Disposition":f'attachment; filename="PilotCow-{filename}-{doc.pk}.pdf"',
                      "Cache-Control":"private, no-store"})
@@ -194,9 +197,16 @@ def leave(r,staff):
         LeaveRequest.objects.create(employee=r.user,half_day=half,attachment=data,attachment_name=filename,start=start,end=end,kind=p["kind"][:40],reason=p.get("reason","")[:800])
 
 
+@never_cache
 def screen(r,page,nav,admin_groups):
     u=r.user
     staff=u.is_staff
+    if "nda_template" in r.GET:
+        if not staff or page!="Documents":
+            raise PermissionDenied
+        sample=r.GET["nda_template"]=="sample"
+        return nda.response(nda.render_pdf(nda.template(sample),preview=True),
+                            "NDA-reference" if sample else "PilotCow-NDA-template", "download" not in r.GET)
     if "pay_data" in r.GET:
         if not staff or page!="Documents":
             raise PermissionDenied
@@ -207,23 +217,26 @@ def screen(r,page,nav,admin_groups):
         if not payroll_sheet or not (payroll_sheet.paid_at or figures.get("ready")):
             return JsonResponse({"error":"Select a month with approved, configured payroll."})
         return JsonResponse(dict(base=figures["base"],bonus=figures["bonus"],hours=figures["hours"],
-            details=payroll_sheet.pay_details,finalized=bool(payroll_sheet.paid_at and "subtotal" in figures),
-            payday=payslips.payday(payroll_sheet.month).strftime("%B %d, %Y")))
+            details=payroll_sheet.pay_details,finalized=bool(payroll_sheet.paid_at),
+            released=bool(payroll_sheet.paid_at and payroll_sheet.payslip_id),
+            payment_stamp=payroll_sheet.paid_at.isoformat() if payroll_sheet.paid_at else "",
+            payday=payslips.payment_date(payroll_sheet).strftime("%B %d, %Y")))
     addition_fields=payslips.ADDITIONS
     deduction_fields=payslips.DEDUCTIONS
+    month=timezone.now().astimezone(MANILA).strftime("%Y-%m")
     pay_for=r.GET.get("pay_for","") if staff else ""
     if pay_for.isdigit() and len(pay_for)<18 and re.fullmatch(r"[0-9]{4}-[0-9]{2}",r.GET.get("month","")):
         month=r.GET["month"]
     methods=payslips.METHODS
     can_configure=False
     profile=Profile.objects.filter(user=u).first()
-    month=timezone.now().astimezone(MANILA).strftime("%Y-%m")
-    page_title="Employee documents" if page=="Documents" else "Leave requests"
+    page_title=("Employee documents" if staff else "My documents") if page=="Documents" else "Leave requests"
     people=User.objects.filter(is_staff=False,is_active=True).order_by("first_name","username")
     kinds=KINDS
     viewer=name(u)
     query={} if staff else dict(employee=u)
-    docs=StaffDocument.objects.filter(**query).select_related("employee").order_by("-created")
+    docs=StaffDocument.objects.all() if staff else payslips.employee_documents(u)
+    docs=docs.select_related("employee", "issuer").order_by("-created")
     requests=LeaveRequest.objects.filter(**query).select_related("employee","reviewer").defer("attachment").order_by("-id")
     if page=="Leave":
         from calendar import Calendar
@@ -262,6 +275,26 @@ def screen(r,page,nav,admin_groups):
             counts[key]=counts.get(key,0)+1
             file.version=counts[key]
         docs.reverse()
+        paid_sheets=Sheet.objects.filter(status="Approved", paid_at__isnull=False, owner__is_staff=False)
+        if not staff:
+            paid_sheets=paid_sheets.filter(owner=u, payslip__isnull=False)
+        paid_sheets=list(paid_sheets.select_related("owner").only(
+            "owner__username","owner__first_name","owner__last_name","owner__is_active",
+            "month","paid_at","payslip_id").order_by("-month","owner__first_name","pk"))
+        released={row.payslip_id:row for row in paid_sheets if row.payslip_id}
+        ready=[row for row in paid_sheets if not row.payslip_id and row.owner.is_active] if staff else []
+        review_pay=next((row for row in ready if str(row.owner_id)==pay_for and row.month==month),None)
+        slips=[]
+        for doc_item in docs:
+            if doc_item.kind=="Payslip":
+                doc_item.payment=released.get(doc_item.pk)
+                slips.append(doc_item)
+                if doc_item.historical_paid_on:
+                    doc_item.period=datetime.strptime(doc_item.month,"%Y-%m").strftime("%B %Y")
+        slips.sort(key=lambda d:d.month, reverse=True)
+        agreements=[d for d in docs if d.kind=="NDA"]
+        docs=[d for d in docs if d.kind not in ("Payslip","NDA")]
+        show_slips=r.GET.get("tab")=="payslips" or pay_for
     templates=StaffTemplate.objects.all() if staff else []
     purposes=letters.PURPOSES
     coe_ready=letters.ready(u,profile)
@@ -271,6 +304,12 @@ def screen(r,page,nav,admin_groups):
         if staff:
             file_requests=file_requests.filter(declined=False)
             people=people.select_related("profile")
+            if not r.GET.get("doc"):
+                increase_config=letters.defaults()
+                increase_form=salary_letters.IncreaseForm(u,increase_config)
+                on_file={d.employee_id for d in agreements}
+                missing_nda=[person for person in people if person.pk not in on_file]
+                effective_today=letters.today()
             ready_people=[person for person in people if letters.ready(person,getattr(person,"profile",None))]
             missing=[person for person in people if person not in ready_people]
             can_configure=owner(u)
@@ -298,6 +337,28 @@ def screen(r,page,nav,admin_groups):
                         letters.approved_letter(previous)
                 else:
                     leave(r,staff)
+            elif action in ("preview_increase","release_increase") and staff and not r.GET.get("doc"):
+                increase_form=salary_letters.IncreaseForm(u,increase_config,p)
+                show_slips=False
+                if increase_form.is_valid():
+                    result=salary_letters.prepare(u,increase_form,increase_config,preview=action=="preview_increase")
+                    if result is not None:
+                        if action=="preview_increase":
+                            return result
+                        messages.success(r,"Salary increase letter released to "+name(result.employee)+".")
+                        return redirect(target+"&doc="+str(result.pk))
+                return render(r,"people25.html",locals())
+            elif action in ("preview_nda","request_nda","file_nda") and staff:
+                prepared=nda.prepare(r)
+                if action=="preview_nda":
+                    return prepared
+                target+="&doc="+str(prepared.pk)
+            elif action in ("preview_history","issue_history") and staff:
+                show_slips=True
+                prepared=historical(r)
+                if action=="preview_history":
+                    return prepared
+                target+="&doc="+str(prepared.pk)
             elif action=="preview_coe":
                 with transaction.atomic():
                     generated=letters.coe(r)
@@ -331,7 +392,11 @@ def screen(r,page,nav,admin_groups):
             elif action=="preview_pay" and staff:
                 return issue(r,preview=True)
             elif action=="issue" and staff:
-                target+="&doc="+str(issue(r).pk)
+                issued=issue(r)
+                target+="&doc="+str(issued.pk)
+                if issued.kind=="Payslip":
+                    messages.success(r, f"Payslip released to {name(issued.employee)} for {issued.month}.")
+                    return redirect(target)
             else:
                 raise PermissionDenied
             messages.success(r,"Saved successfully.")
@@ -341,8 +406,50 @@ def screen(r,page,nav,admin_groups):
     if r.GET.get("doc","").isdigit() and page=="Documents":
         doc=get(docs,pk=r.GET["doc"])
         payload=read(doc)
-        if "preview" in r.GET and ("letter_pdf" in payload or "payslip" in payload):
+        if "preview" in r.GET and ("letter_pdf" in payload or "payslip" in payload or "nda" in payload):
             return pdf.document(download(doc,payload,False),{"preview":"1"})
-        if "download" in r.GET:
+        if "download" in r.GET or ("preview" in r.GET and doc.kind=="NDA"):
             return download(doc,payload,"original" in r.GET)
     return render(r,"people25.html",locals())
+
+
+@transaction.atomic
+def historical(r):
+    """Document an earlier payment without creating a worksheet or ledger entry."""
+    if not r.user.is_staff:
+        raise PermissionDenied
+    p=r.POST
+    employee=get(User.objects.select_for_update(),pk=int(p["employee"]),is_active=True,is_staff=False)
+    month=datetime.strptime(p["month"],"%Y-%m").strftime("%Y-%m")
+    paid_on=date.fromisoformat(p["paid_on"])
+    today=letters.today()
+    start=date.fromisoformat(month+"-01")
+    check(1900<=start.year and start<today.replace(day=1) and start<=paid_on<=today,
+          "Choose a prior payroll month and a payment date from that month through today.")
+    prior=Sheet.objects.select_for_update().filter(owner=employee,month=month).first()
+    check(not prior or (prior.status=="Draft" and not prior.entry_set.exists() and not prior.paid_at),
+          "There is an existing worksheet for this month. Review payment and release the payslip there.")
+    check(not StaffDocument.objects.filter(employee=employee,kind="Payslip",month=month).exists(),
+          "A payslip already exists for this employee and month.")
+    base=payslips.amount(p.get("base"),"Basic Salary")
+    bonus=payslips.amount(p.get("bonus") or "0","Overtime Pay")
+    pay=dict(base=base,bonus=bonus,total=base+bonus)
+    details={key:p.get(key,"") for key in payslips.DETAIL_KEYS}
+    profile=Profile(official_position=p.get("position","").strip()[:100])
+    slip=payslips.snapshot(employee,profile,Sheet(owner=employee,month=month),pay,details,historical_date=paid_on)
+    slip["historical"]=True
+    check(payslips.amount(slip["net"],"Net pay")>0,"Enter a positive payment amount.")
+    if p["action"]=="preview_history":
+        return payslips.response(slip,preview=True)
+    check(p.get("verified") and payslips.amount(p.get("verified_amount"),"Amount actually paid")==payslips.amount(slip["net"],"Net pay"),
+          "Confirm payment and enter the exact net amount paid from the original record.")
+    doc=StaffDocument.objects.create(employee=employee,issuer=r.user,kind="Payslip",month=month,
+        historical_paid_on=paid_on, title="Payslip · "+slip["period"],
+        generation_key=sha256(f"historic-pay:{employee.pk}:{month}".encode()).hexdigest(),
+        encrypted=encode(dict(payslip=slip,body=payslips.summary(slip),employee=name(employee),issued_by=name(r.user))))
+    pending=FileRequest.objects.select_for_update().filter(employee=employee,kind="Payslip",
+        month=month,declined=False,document=None).first()
+    if pending:
+        pending.document=doc
+        pending.save(update_fields=["document"])
+    return doc

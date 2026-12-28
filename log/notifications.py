@@ -50,13 +50,22 @@ def admin_items(today):
 
 def employee_items(user,today):
     from .models import FileRequest
-    for file in FileRequest.objects.filter(employee=user).filter(Q(document__isnull=False)|Q(declined=True)).order_by("-pk")[:10]:
+    from .payslips import employee_documents
+    visible = employee_documents(user)
+    from .salary_letters import KIND as SALARY_LETTER
+    for letter in visible.filter(kind=SALARY_LETTER).order_by("-created").only("created")[:12]:
+        yield alert(f"increase:{letter.pk}", "New employee document", "Salary increase letter",
+                    f"/?page=Documents&doc={letter.pk}", letter.created.timestamp())
+    for slip in visible.filter(kind="Payslip", requested=False).order_by("-month").only("month")[:12]:
+        yield alert(f"payslip:{slip.pk}", "Payslip available", slip.month,
+                    f"/?page=Documents&doc={slip.pk}", slip.pk)
+    for file in FileRequest.objects.filter(employee=user).filter(Q(document__in=visible.exclude(kind="Payslip"))|Q(declined=True)).order_by("-pk")[:10]:
         yield alert(f"request-outcome:{file.pk}","Request declined" if file.declined else "File ready",
             f"{file.kind} · {file.month}","/?page=Documents"+(f"&doc={file.document_id}" if file.document_id else ""),file.pk)
     from .models import LeaveRequest
     for req in LeaveRequest.objects.filter(employee=user,decided__isnull=False).order_by("-decided")[:10]:
         yield alert(f"decision:{req.pk}","Leave "+req.status.lower(),str(req.start),"/?page=Leave",req.pk)
-    for doc in user.staff_docs.filter(requested=True,signed=None):
+    for doc in visible.filter(requested=True,signed=None):
         yield alert(f"doc:{doc.pk}","Signature requested",doc.title,f"/?page=Documents&doc={doc.pk}",doc.pk)
     projects=allowed_lessons(user).filter(kind="Project",training__status="Published")
     latest={}

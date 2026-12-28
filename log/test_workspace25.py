@@ -115,7 +115,8 @@ class Workspace25(TestCase):
 
     def test_pay_and_leave(self):
         Profile.objects.create(user=self.worker,monthly_fee=15200)
-        Sheet.objects.create(owner=self.worker,month="2026-08",status="Approved")
+        sheet=Sheet.objects.create(owner=self.worker,month="2026-08",status="Approved")
+        self.client.post("/?page=Review&month=2026-08",dict(action="pay_sheet",id=sheet.pk,state="paid",amount="15200.00"))
         self.client.post("/?page=Documents",dict(action="issue",employee=self.worker.pk,month="2026-08",kind="Payslip",body="PHP {pay}"))
         self.client.force_login(self.worker)
         self.assertContains(self.client.get("/?page=Documents&doc="+str(StaffDocument.objects.get().pk)),"PHP 15200")

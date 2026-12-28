@@ -4,9 +4,11 @@ import calendar
 from datetime import date
 from decimal import Decimal
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 from django import forms
 from django.conf import settings
+from django.db.models import Exists, OuterRef, Q
 from django.http import HttpResponse
 from reportlab.lib.colors import HexColor
 from reportlab.lib.utils import ImageReader
@@ -15,7 +17,21 @@ from reportlab.pdfgen.canvas import Canvas
 
 from . import letters
 from .finance import cipher
-from .models import LeaveRequest
+from .models import LeaveRequest, Sheet, StaffDocument
+
+
+def employee_documents(user):
+    """Only the release linked to the employee's paid worksheet is current."""
+    paid = Sheet.objects.filter(owner=user, month=OuterRef("month"), status="Approved",
+                                paid_at__isnull=False, payslip_id=OuterRef("pk"))
+    return StaffDocument.objects.filter(employee=user).filter(~Q(kind="Payslip") | Q(historical_paid_on__isnull=False) | Exists(paid))
+
+
+def payment_date(sheet):
+    if sheet.paid_at:
+        return sheet.paid_at.astimezone(ZoneInfo("Asia/Manila")).date()
+    return payday(sheet.month)
+
 
 DEDUCTIONS = (
     ("income_tax", "Income Tax"),
@@ -56,8 +72,8 @@ def amount(value, label):
         raise ValueError(f"Enter a nonnegative PHP amount with up to two decimals for {label}.")
 
 
-def snapshot(employee, profile, sheet, pay, data):
-    if sheet.paid_at and "subtotal" in pay:
+def snapshot(employee, profile, sheet, pay, data, *, historical_date=None):
+    if sheet.paid_at:
         data=sheet.pay_details
     amounts = {name: amount(data.get(name) or "0", label) for name, label in EXTRAS}
     amounts["base"] = amount(pay.get("base"), "Basic Salary")
@@ -68,12 +84,17 @@ def snapshot(employee, profile, sheet, pay, data):
     deductions = sum(amounts[k] for k, _ in DEDUCTIONS)
     if deductions > gross:
         raise ValueError("Total deductions exceed earnings. Check the amounts before issuing.")
+    if sheet.paid_at and gross - deductions != amount(pay["total"], "Paid amount"):
+        raise ValueError("The payslip must match the recorded net payment.")
     start = date.fromisoformat(sheet.month + "-01")
     last = start.replace(day=calendar.monthrange(start.year, start.month)[1])
-    worked = sheet.entry_set.filter(minutes__gt=0).order_by().values("date").distinct().count()
-    leave_days = sum(0.5 if half else (min(b,last)-max(a,start)).days+1 for a,b,half in
-        LeaveRequest.objects.filter(employee=employee,status="Approved",start__lte=last,end__gte=start)
-        .values_list("start","end","half_day"))
+    if historical_date:
+        worked = leave_days = "—"
+    else:
+        worked = sheet.entry_set.filter(minutes__gt=0).order_by().values("date").distinct().count()
+        leave_days = sum(0.5 if half else (min(b,last)-max(a,start)).days+1 for a,b,half in
+            LeaveRequest.objects.filter(employee=employee,status="Approved",start__lte=last,end__gte=start)
+            .values_list("start","end","half_day"))
     method = data.get("payment_method","")
     if method and method not in METHODS:
         raise ValueError("Select a payment method.")
@@ -88,7 +109,7 @@ def snapshot(employee, profile, sheet, pay, data):
         position=profile.official_position or profile.title or "—",
         department=data.get("department","").strip()[:60] or "—",
         joined=profile.employment_start.strftime("%b %d, %Y") if profile.employment_start else "—",
-        payday=payday(sheet.month).strftime("%B %d, %Y"),period=sheet.period, issued=letters.today().strftime("%b %d, %Y"), month=sheet.month,
+        payday=(historical_date or payment_date(sheet)).strftime("%B %d, %Y"),period=sheet.period, issued=letters.today().strftime("%b %d, %Y"), month=sheet.month,
         hours=pay.get("hours") or "—", extra=pay.get("extra") or "", days=days or "—",
         worked=worked, leave_days=leave_days, method=method or "—",
         amounts={k: str(v) for k,v in amounts.items()}, gross=str(gross), deductions=str(deductions),
@@ -145,6 +166,8 @@ def render(s, *, preview=False, acknowledged=None):
     text(576,727,"PAYSLIP",25,True,purple,200,"right")
     text(576,704,s["period"],13,True,pink,200,"right")
     text(576,684,"Issued "+s["issued"],9,False,gray,215,"right")
+    if s.get("historical"):
+        text(305,714,"HISTORICAL PAYROLL",9,True,gray,155,"center")
     if preview:
         text(305,733,"PREVIEW ONLY",10,True,pink,125,"center")
     rule(653)

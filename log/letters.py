@@ -227,5 +227,9 @@ def request_file(r):
     if kind not in REQUEST_KINDS:
         raise ValueError("Choose a supported document type.")
     User.objects.select_for_update().get(pk=r.user.pk)
+    if kind=="Payslip":
+        from .payslips import employee_documents
+        if employee_documents(r.user).filter(kind=kind,month=month).exists():
+            raise ValueError("This payslip is already available in the Payslips tab.")
     FileRequest.objects.get_or_create(employee=r.user,kind=kind,month=month,declined=False,document=None,
                                       defaults={"note":r.POST.get("note","").strip()[:300]})

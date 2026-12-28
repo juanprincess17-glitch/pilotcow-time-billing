@@ -1,0 +1,26 @@
+{% if staff %}
+<details class="past28" {% if action == 'preview_history' or action == 'issue_history' %}open{% endif %}>
+<summary>＋ Create a past payslip</summary>
+<p>Use a previous month’s payment record when there is no completed worksheet. This issues a PDF without posting another payment or expense.</p>
+<form method="post" onsubmit="return event.submitter?.value==='preview_history'||confirm('Release this past payslip to the selected employee?')">{% csrf_token %}
+<div class="pair25">
+<label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
+<label>Payroll month<input name="month" type="month" required></label>
+<label>Actual payment date<input name="paid_on" type="date" max="{{effective_today|date:'Y-m-d'}}" required></label>
+<label>Position at the time<input name="position" maxlength="100"></label>
+<label>Payment method<select name="payment_method"><option value="">Unspecified</option>{% for m in methods %}<option>{{m}}</option>{% endfor %}</select></label>
+<label>Days paid<input name="pay_days" type="number" min="0" max="31"></label>
+</div>
+<div class="pair25"><div><h3>Earnings in PHP</h3>
+<label>Basic salary<input type="number" min="0" required step="0.01" name="base"></label>
+<label>Overtime pay<input type="number" min="0" step="0.01" name="bonus"></label>
+{% for key,label in addition_fields %}<label>{{label}}<input type="number" min="0" step="0.01" name="{{key}}"></label>{% endfor %}
+</div><div><h3>Deductions in PHP</h3>
+{% for key,label in deduction_fields %}<label>{{label}}<input type="number" min="0" step="0.01" name="{{key}}"></label>{% endfor %}
+</div></div>
+<label>Amount actually paid in PHP<input type="number" name="verified_amount" min="0.01" step="0.01"></label>
+<label><input type="checkbox" name="verified"> I verified the net amount against the original payment record.</label>
+<div class="actions"><button class="outline" name="action" value="preview_history" formtarget="_blank">Preview PDF</button>
+<button class="cta" name="action" value="issue_history">Release past payslip</button></div>
+</form></details>
+{% endif %}

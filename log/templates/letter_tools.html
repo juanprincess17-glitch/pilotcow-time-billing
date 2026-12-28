@@ -40,7 +40,7 @@
 <button class="outline" name="action" formtarget="_blank" value="preview_coe">Preview COE</button><button class="cta" name="action" value="coe">Download COE ↓</button></form>
 <small style="margin-top:10px">Your PDF is available immediately. It excludes salary and is saved in your files.</small>
 {% else %}<p>Your admin needs to confirm your name, position and start date before you can download a COE.</p>{% endif %}</section>
-<section><div class="flex"><h2>Request another file</h2><a href="?page=Leave">Request leave →</a></div>
+<section data-panel26="docs-files"><div class="flex"><h2>Request another file</h2><a href="?page=Leave">Request leave →</a></div>
 <p class="letterInfo">Your admin will review the request. Approved leave letters appear in Files automatically.</p>
 <form method="post">{% csrf_token %}<div class="letterBar"><label>Document<select name="kind">{% for k in request_kinds %}<option>{{k}}</option>{% endfor %}</select></label>
 <label>Month<input required type="month" name="month" value="{{month}}"></label>

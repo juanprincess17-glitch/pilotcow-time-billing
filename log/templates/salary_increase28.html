@@ -1,0 +1,56 @@
+{% if staff %}
+<section data-panel26="docs-files" id="salaryLetter28">
+<style>
+#salaryLetter28{scroll-margin-top:90px}
+#salaryLetter28 summary{color:#49215f;font-size:16px}
+#salaryLetter28 .salaryGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:10px 18px}
+#salaryLetter28 .salaryGrid label{margin:6px 0}
+#salaryLetter28 .salaryGrid input,#salaryLetter28 select{width:100%;min-width:0;box-sizing:border-box}
+#salaryLetter28 output{display:block;margin:14px 0;padding:14px 16px;border-radius:10px;background:#f5effa;color:#502266;font-weight:650;font-variant-numeric:tabular-nums}
+#salaryLetter28 .errorlist{color:#941446;padding-left:18px;font-weight:500}
+#salaryLetter28 .actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}
+</style>
+<details {% if increase_form.is_bound %}open{% endif %}>
+<summary>Salary increase letter</summary>
+<p>Confirm an approved change in monthly basic salary. Releasing a letter saves a private PDF in the employee’s files. Update payroll separately.</p>
+<form method="post" action="?page=Documents#salaryLetter28" autocomplete="off">
+{% csrf_token %}
+{{increase_form.non_field_errors}}
+<label>{{increase_form.employee.label}}{{increase_form.employee}}{{increase_form.employee.errors}}</label>
+<div class="salaryGrid">
+<label>{{increase_form.previous.label}}{{increase_form.previous}}{{increase_form.previous.errors}}</label>
+<label>{{increase_form.new.label}}{{increase_form.new}}{{increase_form.new.errors}}</label>
+</div>
+<output aria-live="polite">Enter both salaries to see the monthly increase.</output>
+<div class="salaryGrid">
+<label>{{increase_form.effective.label}}{{increase_form.effective}}{{increase_form.effective.errors}}</label>
+<label>{{increase_form.first_pay.label}}{{increase_form.first_pay}}{{increase_form.first_pay.errors}}</label>
+</div>
+<label>{{increase_form.note.label}}<small>Leave blank to use a general message of appreciation.</small>{{increase_form.note}}{{increase_form.note.errors}}</label>
+<small>Issued by {{increase_config.signatory}}, {{increase_config.designation}} · {{increase_config.company}}</small>
+{% if increase_form.use_signature %}<label>{{increase_form.use_signature}} {{increase_form.use_signature.label}}</label>{% endif %}
+<label>{{increase_form.verified}} {{increase_form.verified.label}}{{increase_form.verified.errors}}</label>
+<div class="actions">
+<button name="action" value="preview_increase" formtarget="_blank" class="outline">Preview letter</button>
+<button name="action" value="release_increase" class="cta">Release letter</button>
+</div></form></details>
+<script>
+(()=>{
+ const box=document.getElementById("salaryLetter28"),f=box.querySelector("form");
+ const field=k=>f.elements.namedItem("increase-"+k),result=box.querySelector("output");
+ const fmt=new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",currencyDisplay:"code"});
+ function recalc(){
+   const a=Math.round(field("previous").valueAsNumber*100),b=Math.round(field("new").valueAsNumber*100);
+   result.textContent=a>0&&b>0?(b>a?"Monthly increase  + "+fmt.format((b-a)/100)+"  ("+((b-a)*100/a).toFixed(2)+"%)":"The new salary must be higher."):"Enter both salaries to see the monthly increase.";
+ }
+ f.addEventListener("input",e=>{if(e.target!==field("verified"))field("verified").checked=false;recalc()});
+ f.addEventListener("submit",e=>{
+   if(e.submitter?.value!=="release_increase")return;
+   if(!field("verified").checked){e.preventDefault();field("verified").focus();alert("Confirm the approved details before release.");return}
+   const person=field("employee").selectedOptions[0].textContent;
+   if(!confirm("Release this salary letter to "+person+" effective "+field("effective").value+"?"))e.preventDefault();
+ });
+ recalc();
+})();
+</script></section>
+{% endif %}

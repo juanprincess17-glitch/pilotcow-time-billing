@@ -1,0 +1,50 @@
+<section data-panel26="docs-files" id="nda28" class="nda28">
+<style>
+.nda28 .nda-record{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 0;border-top:1px solid #e6e0ee}
+.nda28 .nda-record small{display:block;margin-top:4px}
+.nda28 details,.past28{background:#faf9fd;border:1px solid #e8e3ef;padding:15px;border-radius:12px;margin-top:12px}
+.nda28 summary,.past28 summary{color:#552974}
+.nda28 .nda-status{color:#625579;font-size:14px;margin:9px 0 16px}
+.nda28 .actions,.past28 .actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.nda28 input,.nda28 select,.past28 input,.past28 select{max-width:100%;box-sizing:border-box}
+.nda28 form,.past28 form{margin:0}
+</style>
+<h2>Non-disclosure agreements</h2>
+{% if staff %}
+<p class="nda-status">{% if missing_nda %}No NDA on file for {% for person in missing_nda %}{{person.get_full_name|default:person.username}}{% if not forloop.last %}, {% endif %}{% endfor %}.{% else %}All active employees have an agreement or a pending request.{% endif %}</p>
+{% endif %}
+{% for item in agreements %}
+<div class="nda-record">
+<div><a href="?page=Documents&doc={{item.pk}}"><b>{% if staff %}{{item.employee.get_full_name|default:item.employee.username}}{% else %}PilotCow NDA{% endif %}</b></a>
+<small>{{item.month}} · {% if item.signed %}Employee signed {{item.signed|date:"M j, Y"}}{% elif item.requested %}Awaiting signature{% else %}Original PDF on file{% endif %}</small></div>
+<div class="actions">
+{% if item.requested and not item.signed and not staff %}<a class="cta" href="?page=Documents&doc={{item.pk}}">Review &amp; sign</a>{% else %}<a href="?page=Documents&doc={{item.pk}}">Details</a>{% endif %}
+<a class="outline" href="?page=Documents&doc={{item.pk}}&download">Download PDF ↓</a>
+</div></div>
+{% empty %}{% if not staff %}<p class="nda-status">Your agreement will appear here when your admin files it or requests your signature.</p>{% endif %}{% endfor %}
+{% if staff %}
+<details {% if action == 'request_nda' or action == 'preview_nda' %}open{% endif %}><summary>Request an NDA signature</summary>
+<p>Use the PilotCow contractor agreement. Review the legal entity, exclusivity and jurisdiction clauses before requesting a signature.</p>
+<form method="post" onsubmit="return event.submitter?.value==='preview_nda'||confirm('Request this employee’s signature in PilotCow?')">{% csrf_token %}
+<div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
+<label>Effective date<input name="effective" type="date" value="{{effective_today|date:'Y-m-d'}}" required></label></div>
+<label>Contractor address<input name="address" maxlength="240" required autocomplete="off"></label>
+<label><input type="checkbox" name="verified"> I reviewed the agreement and confirmed the employee’s identity.</label>
+<div class="actions"><button class="outline" name="action" value="preview_nda" formtarget="_blank">Preview NDA</button>
+<button class="cta" name="action" value="request_nda">Request signature</button></div>
+</form></details>
+<details {% if action == 'file_nda' %}open{% endif %}><summary>File an existing NDA</summary>
+<p>Keep the original PDF unchanged. Only the selected employee and admins will have access.</p>
+<form method="post" enctype="multipart/form-data" onsubmit="return confirm('Make this original agreement available to the selected employee?')">{% csrf_token %}
+<div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
+<label>Record date<input type="date" max="{{effective_today|date:'Y-m-d'}}" name="effective" required></label></div>
+<label>Original PDF · up to 8 MB<input type="file" name="original" required accept="application/pdf"></label>
+<label><input type="checkbox" name="verified" required> I confirmed this agreement belongs to this employee.</label>
+<button class="cta" name="action" value="file_nda">File NDA</button>
+</form></details>
+{% endif %}
+</section>
+{% if staff %}<section data-panel26="docs-templates"><h2>NDA templates</h2>
+<p><a href="?page=Documents&nda_template=pilotcow" target="_blank" rel="noopener">PilotCow contractor NDA</a> · <a href="?page=Documents&nda_template=pilotcow&download">Download PDF</a></p>
+<p><a href="?page=Documents&nda_template=sample" target="_blank" rel="noopener">Project NDA sample</a> · <a href="?page=Documents&nda_template=sample&download">Download PDF</a></p>
+<small>The project sample refers to Indian law and is for reference only.</small></section>{% endif %}

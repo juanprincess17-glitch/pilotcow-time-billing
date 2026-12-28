@@ -750,6 +750,7 @@ class StaffTemplate(m.Model):
 
 
 class StaffDocument(m.Model):
+    historical_paid_on = m.DateField(null=True, blank=True, editable=False)
     generation_key = m.CharField(max_length=64, null=True, unique=True)
     employee=m.ForeignKey(User,on_delete=m.PROTECT,related_name="staff_docs")
     issuer=m.ForeignKey(User,on_delete=m.PROTECT)

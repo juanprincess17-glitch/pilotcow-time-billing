@@ -457,6 +457,9 @@ def change(r, month, clients):
                 record = linked_payment(source)
                 if record and owner(u) and p.get("record_details"):
                     return f"/?page=Ledger&month={month}&add={record.kind}&record={record.pk}"
+                if action=="pay_sheet" and source.paid_at:
+                    messages.success(r,"Payment recorded. Review and release the payslip when ready.")
+                    return f"/?page=Review&month={month}&show_sheet={source.pk}#sheet-{source.pk}"
             return r.get_full_path()
         if action in ("approve", "return", "reopen"):
             s = get(Sheet, pk=int(p["id"]), month=month)
@@ -735,7 +738,8 @@ def home(r):
     if page in trainings.ADMIN:
         return trainings.screen(r, page, nav, admin_groups if u.is_staff else None)
     if page == "Dashboard" and not u.is_staff:
-        recent_docs=u.staff_docs.order_by("-created")[:3]
+        from .payslips import employee_documents
+        recent_docs=employee_documents(u).defer("encrypted").order_by("-created")[:3]
         learning = trainings.pending(u)
     if u.is_staff and page in ("Dashboard", "Activity"):
         from .activity import snapshot, MANILA

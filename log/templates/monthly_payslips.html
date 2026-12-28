@@ -1,0 +1,80 @@
+{% load tz %}
+<div data-panel26="docs-slips" class="slips28" hidden>
+<style>
+.slips28 .slipline{display:flex;align-items:center;flex-wrap:wrap;gap:12px 20px;padding:16px 0;border-top:1px solid #e8e5f0}
+.slips28 .slipline[hidden]{display:none}
+.slips28 .slipline:last-child{padding-bottom:0}
+.slips28 .slipline>div:first-child{flex:1 1 225px;min-width:0;overflow-wrap:anywhere}
+.slips28 small{display:block;margin-top:4px}
+.slips28 h2{margin-bottom:8px}
+.slips28 .actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.slips28 .tools26{margin:16px 0}
+.slips28 #release28{border:1px solid #d9c6ea;scroll-margin-top:90px}
+.slips28 #release28 .actions{justify-content:flex-end;margin-top:18px}
+.slips28 .slipamount{font-size:20px;font-variant-numeric:tabular-nums}
+</style>
+{% include "historical28.html" %}
+{% if review_pay %}
+<section id="release28">
+  <div class="row26"><h2>Review payslip</h2><span class="pill green">Paid {{review_pay.paid_at|timezone:"Asia/Manila"|date:"M j, Y"}}</span></div>
+  <div class="slipline">
+    <div><strong>{{review_pay.owner.get_full_name|default:review_pay.owner.username}}</strong><small>{{review_pay.period}}</small></div>
+    <div><small>Net pay</small><strong class="slipamount">PHP {{review_pay.paid_summary.total|floatformat:"2g"}}</strong></div>
+  </div>
+  <p>Check the PDF before release. Only this employee and admins can access it once released.</p>
+  <form method="post" class="actions" onsubmit="return event.submitter?.value==='preview_pay'||confirm('Release this monthly payslip to the employee now?')">
+    {% csrf_token %}
+    <input type="hidden" name="kind" value="Payslip">
+    <input type="hidden" name="employee" value="{{review_pay.owner_id}}">
+    <input type="hidden" name="month" value="{{review_pay.month}}">
+    <input type="hidden" name="payment_stamp" value="{{review_pay.paid_at.isoformat}}">
+    <a href="?page=Documents&tab=payslips">Cancel</a>
+    <button class="outline" name="action" value="preview_pay" formtarget="_blank">Preview PDF</button>
+    <button class="cta" name="action" value="issue">Release payslip</button>
+  </form>
+</section>
+{% endif %}
+{% if staff and ready %}
+<section data-list26="8">
+  <h2>Awaiting release · {{ready|length}}</h2>
+  <p>These payments are recorded. Release each payslip when it’s ready for the employee.</p>
+  {% for row in ready %}
+  <div class="slipline" data-item26>
+    <div><b>{{row.owner.get_full_name|default:row.owner.username}}</b><small>{{row.period}} · Paid {{row.paid_at|timezone:"Asia/Manila"|date:"M j, Y"}}</small></div>
+    <div class="actions">
+      <a href="?page=Review&month={{row.month}}&show_sheet={{row.pk}}#sheet-{{row.pk}}">Worksheet</a>
+      <a class="outline" href="?page=Documents&pay_for={{row.owner_id}}&month={{row.month}}#release28">Review payslip</a>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+<section data-list26="12">
+  <h2>Monthly payslips</h2>
+  {% if slips %}
+  <div class="tools26">
+    {% if staff %}<input type="search" data-search26 placeholder="Search employee" aria-label="Search employee">{% endif %}
+    <select data-filter26="month" aria-label="Payroll month"><option value="">All months</option></select>
+    {% if staff %}<select data-filter26="status" aria-label="Payslip status"><option value="">All statuses</option></select>{% endif %}
+  </div>
+  {% for slip in slips %}
+  <div class="slipline" data-item26 data-month="{{slip.month}}" data-status="{% if slip.payment or slip.historical_paid_on %}Released{% else %}Archived{% endif %}">
+    <div>
+      <a href="?page=Documents&doc={{slip.pk}}"><b>{% if staff %}{{slip.employee.get_full_name|default:slip.employee.username}} · {% endif %}{% if slip.payment %}{{slip.payment.period}}{% elif slip.historical_paid_on %}{{slip.period}}{% else %}{{slip.month}}{% endif %}</b></a>
+      <small>{% if slip.payment %}Paid {{slip.payment.paid_at|timezone:"Asia/Manila"|date:"M j, Y"}} · Released{% elif slip.historical_paid_on %}Historical · Paid {{slip.historical_paid_on|date:"M j, Y"}} · Released{% else %}Created{% endif %} {{slip.created|timezone:"Asia/Manila"|date:"M j, Y"}}{% if staff %} by {{slip.issuer.get_full_name|default:slip.issuer.username}} · v{{slip.version}}{% endif %}</small>
+      {% if slip.requested %}<a href="?page=Documents&doc={{slip.pk}}">{% if slip.signed %}Signed{% else %}Signature requested{% endif %}</a>{% endif %}
+    </div>
+    <span class="pill {% if slip.payment or slip.historical_paid_on %}green{% endif %}">{% if slip.payment or slip.historical_paid_on %}Released{% else %}Archived{% endif %}</span>
+    <div class="actions">
+      <a href="?page=Documents&doc={{slip.pk}}&preview" target="_blank" rel="noopener">Preview</a>
+      <a class="outline" href="?page=Documents&doc={{slip.pk}}&download" aria-label="Download PDF for {{slip.employee.get_full_name|default:slip.employee.username}}, {{slip.month}}">Download PDF ↓</a>
+    </div>
+  </div>
+  {% endfor %}
+  {% elif staff %}
+  <p>No payslips released yet. Mark a payment as paid in <a href="?page=Review">Employee worksheets</a> to prepare a payslip.</p>
+  {% else %}
+  <p>No payslips released yet. Your monthly PDFs will appear here once your admin confirms payment and releases them.</p>
+  {% endif %}
+</section>
+</div>

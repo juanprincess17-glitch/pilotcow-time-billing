@@ -107,7 +107,7 @@ class LettersTest(TestCase):
     def test_request(self):
         self.profile.monthly_fee=12000
         self.profile.save()
-        Sheet.objects.create(owner=self.emp,month="2026-12",status="Approved")
+        sheet=Sheet.objects.create(owner=self.emp,month="2026-12",status="Approved")
         data=dict(action="request_file",month="2026-12",kind="Payslip")
         for i in range(2):
             self.client.post(self.url,data)
@@ -119,6 +119,9 @@ class LettersTest(TestCase):
         post=dict(action="issue",month="2026-12",kind="Payslip",file_request=f.pk,employee=self.other.pk,body="PHP {pay}")
         self.assertEqual(self.client.post(url,post).status_code,404)
         post["employee"]=self.emp.pk
+        self.assertContains(self.client.post(url,post),"Mark the worksheet paid")
+        self.client.post("/?page=Review&month=2026-12",dict(action="pay_sheet",id=sheet.pk,state="paid",amount="12000.00"))
+        self.assertFalse(StaffDocument.objects.exists())
         self.assertEqual(self.client.post(url,post).status_code,302)
         f.refresh_from_db()
         self.assertIn("12000",read(f.document)["body"])

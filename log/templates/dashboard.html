@@ -68,4 +68,4 @@
 
 {% if u.is_staff %}{% include "recent_edit.html" %}{% endif %}
 
-{% if not u.is_staff %}<section><div class="flex"><h2>My files</h2><div class="actions"><a class="outline" href="?page=Documents#coe">Get my COE ↓</a><a href="?page=Leave">Request leave →</a></div></div>{% for d in recent_docs %}<p><a href="?page=Documents&doc={{d.pk}}">{{d.title}} · {{d.month}}</a>{% if d.requested and not d.signed %} · Signature needed{% endif %}</p>{% endfor %}<a href="?page=Documents">All employee files →</a></section>{% endif %}
+{% if not u.is_staff %}<section><div class="flex"><h2>My files</h2><div class="actions"><a class="outline" href="?page=Documents#nda28">My NDA</a><a class="outline" href="?page=Documents&tab=payslips">My payslips</a><a class="outline" href="?page=Documents#coe">Get my COE ↓</a><a href="?page=Leave">Request leave →</a></div></div>{% for d in recent_docs %}<p><a href="?page=Documents&doc={{d.pk}}">{{d.title}} · {{d.month}}</a>{% if d.requested and not d.signed %} · Signature needed{% endif %}</p>{% endfor %}<a href="?page=Documents">All employee files →</a></section>{% endif %}

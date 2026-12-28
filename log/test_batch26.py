@@ -38,12 +38,15 @@ class Batch26(TestCase):
         for _ in range(2):
             self.client.post("/?page=Review&month=2026-12",mark)
         s.refresh_from_db()
+        self.assertFalse(StaffDocument.objects.exists())
+        self.assertEqual(self.client.post(url,dict(data,action="issue")).status_code,302)
+        s.refresh_from_db()
         doc=StaffDocument.objects.get()
         self.assertEqual(s.payslip_id,doc.pk)
         result=people25.read(doc)["payslip"]
         self.assertEqual(result["gross"],"45200.00")
         self.assertEqual(result["net"],"42300.00")
-        self.assertEqual(result["payday"],"January 08, 2027")
+        self.assertEqual(result["payday"],payslips.payment_date(s).strftime("%B %d, %Y"))
         self.assertEqual(payslips.payday("2028-02"),date(2028,3,8))
         self.client.force_login(self.emp)
         link=url+"&doc="+str(doc.pk)
