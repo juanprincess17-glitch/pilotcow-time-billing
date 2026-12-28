@@ -205,7 +205,16 @@ def screen(r,page,nav,admin_groups):
         if not staff or page!="Documents":
             raise PermissionDenied
         sample=r.GET["nda_template"]=="sample"
-        return nda.response(nda.render_pdf(nda.template(sample),preview=True),
+        data=nda.template(sample)
+        if "with_signature" in r.GET:
+            if sample or "download" in r.GET:
+                raise PermissionDenied
+            try:
+                nda.add_company_signature(data,u)
+            except ValueError as exc:
+                messages.error(r,str(exc))
+                return redirect("/?page=Documents&tab=templates#settings26")
+        return nda.response(nda.render_pdf(data,preview=True),
                             "NDA-reference" if sample else "PilotCow-NDA-template", "download" not in r.GET)
     if "pay_data" in r.GET:
         if not staff or page!="Documents":
@@ -313,6 +322,7 @@ def screen(r,page,nav,admin_groups):
             ready_people=[person for person in people if letters.ready(person,getattr(person,"profile",None))]
             missing=[person for person in people if person not in ready_people]
             can_configure=owner(u)
+            show_templates=r.GET.get("tab")=="templates"
             if can_configure:
                 config=letters.defaults()
                 settings_form=letters.SettingsForm(instance=config)
@@ -377,9 +387,18 @@ def screen(r,page,nav,admin_groups):
                     pending.save(update_fields=["declined"])
             elif action=="configure" and can_configure:
                 settings_form=letters.SettingsForm(r.POST,r.FILES,instance=config)
+                show_templates=True
                 if not settings_form.is_valid():
-                    raise ValueError("Check your letter settings below.")
+                    raise ValueError("Settings weren’t saved. Check the highlighted fields and select your file again.")
+                had_signature=bool(config.encrypted)
                 settings_form.save()
+                if settings_form.cleaned_data["signature"]:
+                    messages.success(r,"Signature uploaded and saved.")
+                elif had_signature and not config.encrypted:
+                    messages.success(r,"Signature removed. New letters will use the printed name.")
+                else:
+                    messages.success(r,"Letter settings saved.")
+                return redirect("/?page=Documents&tab=templates#settings26")
             elif action=="sign":
                 sign(r)
                 target+="&doc="+str(int(p["document"]))
@@ -406,9 +425,12 @@ def screen(r,page,nav,admin_groups):
     if r.GET.get("doc","").isdigit() and page=="Documents":
         doc=get(docs,pk=r.GET["doc"])
         payload=read(doc)
-        if "preview" in r.GET and ("letter_pdf" in payload or "payslip" in payload or "nda" in payload):
-            return pdf.document(download(doc,payload,False),{"preview":"1"})
-        if "download" in r.GET or ("preview" in r.GET and doc.kind=="NDA"):
+        if "preview" in r.GET and ("letter_pdf" in payload or "payslip" in payload or "nda_pdf" in payload):
+            try:
+                return pdf.document(download(doc,payload,False),r.GET)
+            except pdf.pdfium.PdfiumError:
+                return HttpResponse("Unable to preview this PDF. Download the original to open it.",status=422)
+        if "download" in r.GET:
             return download(doc,payload,"original" in r.GET)
     return render(r,"people25.html",locals())
 

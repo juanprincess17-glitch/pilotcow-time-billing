@@ -18,8 +18,9 @@
 <div><a href="?page=Documents&doc={{item.pk}}"><b>{% if staff %}{{item.employee.get_full_name|default:item.employee.username}}{% else %}PilotCow NDA{% endif %}</b></a>
 <small>{{item.month}} · {% if item.signed %}Employee signed {{item.signed|date:"M j, Y"}}{% elif item.requested %}Awaiting signature{% else %}Original PDF on file{% endif %}</small></div>
 <div class="actions">
-{% if item.requested and not item.signed and not staff %}<a class="cta" href="?page=Documents&doc={{item.pk}}">Review &amp; sign</a>{% else %}<a href="?page=Documents&doc={{item.pk}}">Details</a>{% endif %}
-<a class="outline" href="?page=Documents&doc={{item.pk}}&download">Download PDF ↓</a>
+{% if item.requested and not item.signed and not staff %}<a class="cta" href="?page=Documents&doc={{item.pk}}">Review &amp; sign</a>{% endif %}
+<a class="outline" href="?page=Documents&amp;doc={{item.pk}}{% if item.requested %}&amp;preview{% endif %}" {% if item.requested %}target="_blank" rel="noopener"{% endif %}>{% include "ico26.html" with icon="eye" %}Preview</a>
+<a class="outline" href="?page=Documents&amp;doc={{item.pk}}&amp;download">{% include "ico26.html" with icon="download" %}Download PDF</a>
 </div></div>
 {% empty %}{% if not staff %}<p class="nda-status">Your agreement will appear here when your admin files it or requests your signature.</p>{% endif %}{% endfor %}
 {% if staff %}
@@ -29,6 +30,14 @@
 <div class="pair25"><label>Employee<select name="employee" required><option value="">Select employee</option>{% for person in people %}<option value="{{person.pk}}">{{person.get_full_name|default:person.username}}</option>{% endfor %}</select></label>
 <label>Effective date<input name="effective" type="date" value="{{effective_today|date:'Y-m-d'}}" required></label></div>
 <label>Contractor address<input name="address" maxlength="240" required autocomplete="off"></label>
+{% if can_configure %}
+{% if config.encrypted %}
+<label><input type="checkbox" name="use_signature" value="yes"> Use my saved signature on this NDA · {{config.signatory}}</label>
+<p class="nda-status">Check page 3 in Preview NDA before requesting the employee’s signature.</p>
+{% else %}
+<p class="nda-status"><a href="?page=Documents&amp;tab=templates#settings26">Upload your signature</a> to include it on page 3.</p>
+{% endif %}
+{% endif %}
 <label><input type="checkbox" name="verified"> I reviewed the agreement and confirmed the employee’s identity.</label>
 <div class="actions"><button class="outline" name="action" value="preview_nda" formtarget="_blank">Preview NDA</button>
 <button class="cta" name="action" value="request_nda">Request signature</button></div>
@@ -44,7 +53,29 @@
 </form></details>
 {% endif %}
 </section>
-{% if staff %}<section data-panel26="docs-templates"><h2>NDA templates</h2>
-<p><a href="?page=Documents&nda_template=pilotcow" target="_blank" rel="noopener">PilotCow contractor NDA</a> · <a href="?page=Documents&nda_template=pilotcow&download">Download PDF</a></p>
-<p><a href="?page=Documents&nda_template=sample" target="_blank" rel="noopener">Project NDA sample</a> · <a href="?page=Documents&nda_template=sample&download">Download PDF</a></p>
-<small>The project sample refers to Indian law and is for reference only.</small></section>{% endif %}
+{% if staff %}
+<section data-panel26="docs-templates" class="ndaLibrary29">
+<style>
+.ndaLibrary29 .templates29{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,370px),1fr));gap:16px;margin-top:16px}
+.templates29 article{display:flex;flex-direction:column;gap:18px;min-width:0;border-radius:14px;border:1px solid #e4deef;padding:18px;background:linear-gradient(120deg,#faf7ff,white);--accent29:#6b368f;--tint29:#eee4f9}
+.templates29 article.reference29{background:linear-gradient(120deg,#f6f9fe,white);--accent29:#405b8c;--tint29:#e4ecfa;border-color:#dce5f1}
+.templates29 .info29{display:flex;gap:16px;align-items:center;flex:1}
+.templates29 .paper29{display:grid;place-items:center;background:var(--tint29);width:74px;height:94px;border-radius:10px;flex-shrink:0}
+.templates29 .paper29 svg{width:54px;height:72px;stroke:none;color:var(--accent29);filter:drop-shadow(0 3px 3px #39224f16)}
+.templates29 h3{font-size:17px;line-height:1.3;margin:8px 0 5px;letter-spacing:-.25px}
+.templates29 p{font-size:13px;line-height:1.5;color:#596582;margin:0}
+.templates29 .meta29,.templates29 .controls29{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.templates29 .meta29{font-size:12px;color:#5c6580}
+.templates29 .meta29 b{font-size:11px;border-radius:6px;color:var(--accent29);background:var(--tint29);padding:4px 8px}
+.workspace .templates29 a{display:inline-flex;flex:1 1 auto;gap:7px;padding:9px 12px;min-height:40px;height:auto}
+.workspace .templates29 a:first-child{background:var(--accent29);color:white;border-color:transparent}
+.workspace .templates29 a:hover{box-shadow:0 0 0 3px var(--tint29)}
+@media(max-width:500px){.templates29 article{padding:14px}.templates29 .info29{gap:10px}.templates29 .paper29{width:52px;height:72px}.templates29 .paper29 svg{width:42px}.workspace .templates29 a{flex-basis:100%;padding:9px 7px}}
+</style>
+<h2>NDA templates</h2>
+<div class="templates29">
+{% include "nda_card29.html" with key="pilotcow" title="PilotCow contractor NDA" %}
+{% include "nda_card29.html" with key="sample" title="Project NDA sample" %}
+</div>
+</section>
+{% endif %}

@@ -10,6 +10,26 @@
 .staff25 .tiny26{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid #e9e4f1}
 .staff25 .tiny26 div{flex:1 1 200px;overflow-wrap:anywhere}
 .staff25 .tiny26 form{margin:0}
+#settings26{scroll-margin-top:90px}
+#settings26 summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#settings26 summary:after{content:'+';margin-left:auto;font-size:20px}
+#settings26[open] summary:after{content:'−'}
+#settings26 .signature29{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin:14px 0;border:1px dashed #c6b7da;border-radius:12px;padding:16px;background:#faf9fe}
+#settings26 .signature29 label{flex:1 1 255px;min-width:0;margin:0}
+#settings26 .signature29 img{display:block;max-width:100%;margin:auto}
+#settings26 .saved29{max-width:100%;padding:10px 14px;border-radius:9px;border:1px solid #e0dbee;background:white;text-align:center}
+#settings26 input[type=file]{display:block;width:100%;max-width:100%;padding:8px;margin:6px 0;background:white;height:auto}
+#settings26 input::file-selector-button{border:0;background:#eee4f9;color:#512271;border-radius:7px;padding:9px 12px;cursor:pointer;font-weight:600}
+#settings26 small{display:block;line-height:1.5}
+#settings26 .errorlist{color:#ad163d;margin:6px 0;padding-left:18px}
+#settings26 .cta{margin-top:12px}
+#settings26 .state29{background:#f0eaf7;color:#582674;font-size:12px;padding:5px 10px;border-radius:8px}
+#settings26 .state29.ready29{background:#def5ec;color:#076453}
+@media(max-width:520px){
+ #settings26 summary{display:grid;grid-template-columns:auto 1fr auto;gap:6px 10px}
+ #settings26 summary:after{grid-area:1/3}
+ #settings26 .state29{grid-area:2/2;justify-self:start}
+}
 </style>
 {% if staff %}
 <section data-panel26="docs-files" class="coePanel"><div class="flex"><h2>Certificate of employment</h2><a href="?page=Leave">Leave requests →</a></div>
@@ -22,13 +42,27 @@
 {% for person in missing %}<p><a href="?page=Employees&person={{person.pk}}#employee">{{person.get_full_name|default:person.username}} · Confirm details →</a></p>{% endfor %}</details>{% endif %}
 </section>
 {% if can_configure %}
-<section data-panel26="docs-templates"><details {% if settings_form.errors %}open{% endif %} id="settings26"><summary>Letter settings &amp; signature</summary>
-<p class="letterInfo">{{config.signatory}} · {{config.designation}} · {% if config.encrypted %}Signature enabled{% else %}Printed name only{% endif %}</p>
-<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<section data-panel26="docs-templates"><details {% if show_templates or not config.encrypted %}open{% endif %} id="settings26">
+<summary>{% include "ico26.html" with icon="edit" %}Letter settings &amp; signature
+{% if config.encrypted %}<span class="state29 ready29">Signature saved</span>{% else %}<span class="state29">No signature saved</span>{% endif %}</summary>
+<form method="post" action="?page=Documents&amp;tab=templates#settings26" enctype="multipart/form-data">{% csrf_token %}
+{% if settings_form.errors %}<p role="alert">Changes weren’t saved. Check the fields below and select your file again.</p>{% endif %}
+{{settings_form.non_field_errors}}
+<div class="signature29">
+{% if config.encrypted %}<div class="saved29"><img src="data:image/png;base64,{{settings_form.saved_thumbnail}}" alt="Your saved signature"><small>Saved signature</small></div>{% endif %}
+<label>{% if config.encrypted %}Replace signature{% else %}Upload signature{% endif %}{{settings_form.signature}}{{settings_form.signature.errors}}
+<small>PNG, JPEG, WebP or PSD · up to 8 MB and 16 megapixels. Use dark ink on a white or transparent background.</small>
+<small id="pending29" role="status"></small></label>
+</div>
+<script>
+document.getElementById('id_signature').addEventListener('change',function(){
+ const file=this.files[0];
+ document.getElementById('pending29').textContent=!file?'':file.size>8388608?'Over 8 MB. Choose a smaller file.':'File selected. Click Save letter settings to upload it.';
+});
+</script>
 <div class="pair25"><label>Company{{settings_form.company}}{{settings_form.company.errors}}</label><label>Place of issue{{settings_form.location}}{{settings_form.location.errors}}</label></div>
 <div class="pair25"><label>Authorized signatory{{settings_form.signatory}}{{settings_form.signatory.errors}}</label><label>Position{{settings_form.designation}}{{settings_form.designation.errors}}</label></div>
-<label>Authorized signature · PSD, PNG or JPEG, up to 1 MB{{settings_form.signature}}{{settings_form.signature.errors}}</label>
-<small>Uploading a signature authorizes its use on new self-service COEs, approved leave letters and payslips. Past PDFs stay unchanged. Changing the signatory removes the previous signature.</small>
+<small>New COEs, approved leave letters and payslips use this signature automatically. Choose whether to include it on each NDA or salary letter. Changing the signatory clears the previous signature. Existing PDFs stay unchanged.</small>
 {% if config.encrypted %}<label>{{settings_form.remove}} Remove signature and use printed name only</label>{% endif %}
 <button class="cta" name="action" value="configure">Save letter settings</button></form></details></section>
 {% endif %}

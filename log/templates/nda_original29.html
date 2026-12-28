@@ -1,0 +1,45 @@
+<div id="ndaViewer29">
+<div class="row26" style="margin:18px 0 12px">
+<h3>Original NDA preview</h3>
+<div class="row26">
+<button type="button" class="outline" disabled>Previous</button>
+<span role="status">Loading preview…</span>
+<button type="button" class="outline" disabled>Next</button>
+</div>
+</div>
+<div style="max-height:72vh;overflow:auto;background:#f2f3f8;border-radius:10px;border:1px solid #dddfee">
+<img alt="Original NDA" hidden style="width:100%;max-width:960px;margin:auto">
+</div>
+</div>
+<script>
+(()=>{
+ const viewer=document.getElementById('ndaViewer29'),image=viewer.querySelector('img');
+ const [back,next]=viewer.querySelectorAll('button'),status=viewer.querySelector('[role=status]');
+ let page=1;
+ async function show(n){
+  back.disabled=next.disabled=true;
+  status.textContent='Loading page…';
+  try{
+   const res=await fetch('?page=Documents&doc={{doc.pk}}&preview&render='+n);
+   const count=Number(res.headers.get('X-Pages'));
+   if(!res.ok||!count) throw Error();
+   const blob=await res.blob();
+   if(image.src) URL.revokeObjectURL(image.src);
+   image.src=URL.createObjectURL(blob);
+   page=n;
+   image.alt='Original NDA, page '+n+' of '+count;
+   image.hidden=false;
+   image.style.display='block';
+   image.parentElement.scrollTop=0;
+   status.textContent=n+' / '+count;
+   back.disabled=n<=1;
+   next.disabled=n>=count;
+  }catch{
+   status.textContent='Preview unavailable. Open Preview PDF or download the original.';
+  }
+ }
+ back.onclick=()=>show(page-1);
+ next.onclick=()=>show(page+1);
+ show(1);
+})();
+</script>

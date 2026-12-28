@@ -15,11 +15,14 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from reportlab.lib.colors import HexColor
 from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph
 
 from . import letters
+from .business import owner
+from .finance import cipher
 from .models import StaffDocument
 
 TERMS = json.loads(Path(__file__).with_name("nda_terms.json").read_text())
@@ -58,6 +61,20 @@ def template(sample=False):
     return dict(employee="[Second Party]", effective="[Effective date]", sample=True, terms=SAMPLE,
                 intro='This Non-Disclosure Agreement (the "Agreement") is entered into as of [Effective date], by and between [First Party, address and email] and [Second Party, address and email].',
                 closing="IN WITNESS WHEREOF, the parties hereto have executed this Non-Disclosure Agreement as of the date mentioned while sign.")
+
+
+def add_company_signature(data, actor):
+    """Freeze the owner's chosen signature with the agreement before countersigning."""
+    if not owner(actor):
+        raise PermissionDenied
+    config = letters.defaults()
+    if not config.encrypted:
+        raise ValueError("Save a signature in Templates & signatures before using it on an NDA.")
+    data["company_signer"] = {
+        "name": config.signatory, "position": config.designation,
+        "date": letters.today().strftime("%d %B %Y"),
+        "ink": base64.b64encode(cipher().decrypt(bytes(config.encrypted))).decode("ascii"),
+    }
 
 
 def render_pdf(data, *, preview=False, signature="", stamp=""):
@@ -127,11 +144,19 @@ def render_pdf(data, *, preview=False, signature="", stamp=""):
             rule(205)
             label(48,181,"FIRST PARTY" if sample else "PILOT COW STUDIO INC.",9,muted,True)
             label(315,181,"SECOND PARTY" if sample else "CONTRACTOR",9,muted,True)
-            label(48,151,"Authorized signature",10,muted)
+            signer = data.get("company_signer")
+            if signer:
+                ink_image = ImageReader(BytesIO(base64.b64decode(signer["ink"])))
+                c.drawImage(ink_image,48,141,222,34,mask="auto",preserveAspectRatio=True,anchor="w")
+                label(48,120,signer["name"],10,purple,True,237)
+                label(48,105,signer["position"],9,muted,False,237)
+                label(48,90,("Preview only" if preview else "Signed") + " · " + signer["date"],9,muted)
+            else:
+                label(48,151,"Authorized signature",10,muted)
+                label(48,117,"Date  ______________________",9,muted)
             label(315,151,signature or data["employee"],12,purple,True,245)
             c.line(48,138,285,138)
             c.line(315,138,564,138)
-            label(48,117,"Date  ______________________",9,muted)
             if signature:
                 when=datetime.fromisoformat(stamp).astimezone(letters.MANILA)
                 label(315,117,"Signed electronically with password confirmation",8,muted,False,248)
@@ -188,6 +213,8 @@ def prepare(r):
     if not employee.get_full_name().strip() or not address or len(address)>240:
         raise ValueError("Confirm the employee’s full name and enter an address of up to 240 characters.")
     details=agreement(person,address,effective.strftime("%B %d, %Y"))
+    if p.get("use_signature"):
+        add_company_signature(details, r.user)
     if p["action"]=="preview_nda":
         return response(render_pdf(details,preview=True),"PilotCow-NDA-preview",True)
     if not p.get("verified"):

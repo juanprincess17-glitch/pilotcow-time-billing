@@ -34,9 +34,11 @@
 <label>Type your name exactly as shown · {{viewer}}<input name="signature" required></label>
 <label>Confirm your account password<input type="password" name="password" required autocomplete="current-password"></label>
 <button name="action" value="sign" class="cta">Sign document</button></form>{% endif %}{% endif %}
-<p>{% if payload.letter_pdf or payload.payslip or payload.nda %}<a class="outline" href="?page=Documents&doc={{doc.pk}}&preview" target="_blank" rel="noopener">Preview PDF</a> {% endif %}<a href="?page=Documents&doc={{doc.pk}}&download">Download {% if doc.signed %}signed {% endif %}{% if payload.nda_pdf %}NDA PDF{% elif payload.payslip %}payslip PDF{% elif payload.file %}record{% else %}document{% endif %} ↓</a></p></section>
+<p>{% if payload.letter_pdf or payload.payslip or payload.nda_pdf %}<a class="outline" href="?page=Documents&doc={{doc.pk}}&preview" target="_blank" rel="noopener">Preview PDF</a> {% endif %}<a href="?page=Documents&doc={{doc.pk}}&download">Download {% if doc.signed %}signed {% endif %}{% if payload.nda_pdf %}NDA PDF{% elif payload.payslip %}payslip PDF{% elif payload.file %}record{% else %}document{% endif %} ↓</a></p>
+{% if payload.nda_pdf and not doc.requested %}{% include "nda_original29.html" %}{% endif %}
+</section>
 {% else %}
-<div class="row26"><div class="tabs26" data-switch26="docs"><button data-view26="files">Documents</button><button data-view26="slips" {% if show_slips or incoming.kind == 'Payslip' %}data-current{% endif %}>Payslips</button>{% if staff %}<button data-view26="templates" {% if settings_form.errors %}data-current{% endif %}>Templates &amp; signatures</button>{% endif %}</div>
+<div class="row26"><div class="tabs26" data-switch26="docs"><button data-view26="files">Documents</button><button data-view26="slips" {% if show_slips or incoming.kind == 'Payslip' %}data-current{% endif %}>Payslips</button>{% if staff %}<button data-view26="templates" {% if show_templates %}data-current{% endif %}>Templates &amp; signatures</button>{% endif %}</div>
 {% if staff %}<button class="cta" data-panel26="docs-files" onclick="const d=document.querySelector('#issue26 details');d.open=true;d.scrollIntoView({block:'start'})">＋ New document</button>{% endif %}</div>
 {% include "nda28.html" %}
 {% include "salary_increase28.html" %}

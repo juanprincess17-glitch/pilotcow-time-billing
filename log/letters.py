@@ -54,7 +54,9 @@ def defaults():
 
 
 class SettingsForm(forms.ModelForm):
-    signature = forms.FileField(required=False)
+    signature = forms.FileField(required=False, widget=forms.FileInput(attrs={
+        "accept": ".png,.jpg,.jpeg,.psd,.webp",
+    }))
     remove = forms.BooleanField(required=False)
 
     class Meta:
@@ -65,26 +67,48 @@ class SettingsForm(forms.ModelForm):
         upload = self.cleaned_data.get("signature")
         if not upload:
             return None
+        if upload.size > 8 * 1024**2:
+            raise forms.ValidationError("This file exceeds 8 MB. Crop the signature and export it as PNG.")
         try:
-            if upload.size > 1024 * 1024:
-                raise ValueError
-            with Image.open(upload) as im:
-                if im.format not in ("PNG", "JPEG", "PSD") or im.width * im.height > 4000000:
-                    raise ValueError
-                im = ImageOps.exif_transpose(im).convert("RGBA")
-                # Use the flattened PSD appearance and fit visible ink to the signature area.
-                paper = Image.new("RGBA", im.size, "white")
-                paper.alpha_composite(im)
-                bounds=paper.convert("L").point(lambda v: 255 if v<220 else 0).getbbox()
-                if not bounds:
-                    raise ValueError
-                im=im.crop(bounds)
-                im.thumbnail((900, 400))
-                data = BytesIO()
-                im.save(data, format="PNG")
-                return cipher().encrypt(data.getvalue())
-        except (OSError, ValueError, Image.DecompressionBombError, SyntaxError):
-            raise forms.ValidationError("Use a PSD, PNG or JPEG up to 1 MB and 4 megapixels.")
+            with Image.open(upload, formats=["PNG", "JPEG", "PSD", "WEBP"]) as source:
+                if source.width * source.height > 16_000_000 or max(source.size) > 16384:
+                    raise Image.DecompressionBombError
+                source.draft(None, (2400, 2400))
+                source.thumbnail((3200, 3200))
+                ImageOps.exif_transpose(source, in_place=True)
+                im = source.convert("RGBA")
+            # Measure the visible ink on white paper, ignoring transparent pixels.
+            paper = Image.new("L", im.size, 255)
+            paper.paste(im.convert("L"), mask=im.getchannel("A"))
+            bounds = paper.point(lambda v: 255 if v < 235 else 0).getbbox()
+            if not bounds:
+                raise forms.ValidationError(
+                    "No visible ink on white paper. Export a PNG with dark ink on a transparent or white background.")
+            im = im.crop(bounds)
+            im.thumbnail((900, 400))
+            im.info.clear()
+            data = BytesIO()
+            im.save(data, format="PNG")
+        except Image.DecompressionBombError:
+            raise forms.ValidationError("Image dimensions are too large. Crop to 16 megapixels or less, for example 4000 × 3000.")
+        except (OSError, ValueError, SyntaxError, KeyError, IndexError, OverflowError, EOFError):
+            raise forms.ValidationError("Could not read the signature. Export the visible layers as a PNG, then select it again.")
+        return cipher().encrypt(data.getvalue())
+
+    def clean(self):
+        data = super().clean()
+        if data.get("signature") and data.get("remove"):
+            raise forms.ValidationError("Uncheck Remove signature before uploading a replacement.")
+        return data
+
+    def saved_thumbnail(self):
+        if not self.instance.encrypted:
+            return ""
+        with Image.open(BytesIO(cipher().decrypt(bytes(self.instance.encrypted)))) as image:
+            image.thumbnail((240, 90))
+            buf = BytesIO()
+            image.save(buf, format="PNG")
+        return base64.b64encode(buf.getvalue()).decode("ascii")
 
     def save(self):
         instance = super().save(commit=False)

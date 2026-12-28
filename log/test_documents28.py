@@ -75,12 +75,22 @@ class Documents28(TestCase):
         link=upload().url
         self.assertContains(upload(),"already been filed")
         self.assertFalse(StaffDocument.objects.get().requested)
+        self.assertContains(self.client.get(link),"Original NDA preview")
+        preview = self.client.get(link+"&preview")
+        self.assertTrue(preview["Content-Disposition"].startswith("inline"))
+        self.assertEqual(preview.content,raw)
+        self.assertIn("no-store",preview["Cache-Control"])
         self.client.force_login(self.worker)
         self.assertContains(self.client.get(self.url),"Original PDF on file")
         self.assertEqual(self.client.get(link+"&download").content,raw)
+        page = self.client.get(link+"&preview&render=2")
+        self.assertEqual(page["Content-Type"],"image/png")
+        self.assertEqual(page["X-Pages"],"3")
+        self.assertEqual(self.client.get(link+"&preview&render=4").status_code,404)
         self.assertEqual(upload().status_code,403)
         self.client.force_login(self.other)
         self.assertEqual(self.client.get(link+"&download").status_code,404)
+        self.assertEqual(self.client.get(link+"&preview&render=1").status_code,404)
 
     def test_historical_release_no_new_expense(self):
         preview=self.client.post(self.url,dict(self.history,action="preview_history"))

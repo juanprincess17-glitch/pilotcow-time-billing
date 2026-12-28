@@ -1,0 +1,24 @@
+<article {% if key == "sample" %}class="reference29"{% endif %}>
+<div class="info29">
+<div class="paper29" aria-hidden="true">
+<svg viewBox="0 0 54 72">
+<rect x="3" y="3" width="48" height="66" rx="4" fill="#fff"/>
+<path d="M3 8V7q0-4 4-4h40q4 0 4 4v1Z" fill="currentColor"/>
+<g stroke="currentColor" stroke-width="2">
+<path d="M11 17h19m-19 5h12"/>
+<path opacity=".28" d="M11 31h30m-30 5h30m-30 5h23m-23 5h28"/>
+{% if key == "sample" %}<path d="M35 5v17l5-4 5 4V5" fill="currentColor"/><path d="M11 57h16m-16 5h10"/>
+{% else %}<path d="M10 60q17-21 11-6t5 1q-3 9 6 1l2 2h9"/>{% endif %}
+</g></svg>
+</div>
+<div>
+<div class="meta29"><b>{% if key == "sample" %}Reference only{% else %}Contractor{% endif %}</b> PDF · 3 pages</div>
+<h3>{{title}}</h3>
+<p>{% if key == "sample" %}Example project terms under Indian law. For reference only.{% elif can_configure and config.encrypted %}Preview your signature on page 3 or download a blank copy.{% else %}Review the terms before requesting a contractor’s signature.{% endif %}</p>
+</div>
+</div>
+<div class="controls29">
+<a class="outline" href="?page=Documents&amp;nda_template={{key}}{% if key == 'pilotcow' and can_configure and config.encrypted %}&amp;with_signature=1{% endif %}" target="_blank" rel="noopener" aria-label="Preview {{title}}{% if key == 'pilotcow' and can_configure and config.encrypted %} with signature{% endif %}">{% include "ico26.html" with icon="eye" %}Preview{% if key == 'pilotcow' and can_configure and config.encrypted %} with signature{% endif %}</a>
+<a class="outline" href="?page=Documents&amp;nda_template={{key}}&amp;download" aria-label="Download {{title}} PDF">{% include "ico26.html" with icon="download" %}Download PDF</a>
+</div>
+</article>
