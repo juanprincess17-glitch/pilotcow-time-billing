@@ -1,23 +1,123 @@
-<section><div class="row26"><h2>Monthly card reconciliation · {{first|date:"M Y"}}</h2><a href="{{base}}">Back to plans</a></div>
+<style>
+.bill33{--edge:#e4e5ef}.bill33 .steps{display:flex;gap:12px;align-items:center;margin-bottom:18px;flex-wrap:wrap}
+.bill33 .steps span{padding:8px 14px;color:#58647b;background:white;border-radius:10px;border:1px solid var(--edge)}
+.bill33 .steps .on{background:#52256f;color:white}
+.bill33 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));gap:10px;margin:14px 0}
+.bill33 input:not([type=checkbox]),.bill33 select{width:100%;min-width:0;margin:4px 0}
+.bill33 label{display:block;font-size:12px;color:#515d75;font-weight:600}
+.bill33 .entry{display:grid;grid-template-columns:145px 2fr 128px 76px 120px;gap:10px;border-top:1px solid var(--edge);padding:14px 0;align-items:end}
+.bill33 .match{grid-column:span 2}.bill33 .flag{font-size:12px;border-radius:7px;padding:5px 9px;background:#f0eff8;color:#53266e;justify-self:start}
+.bill33 .Matched,.bill33 .ok{color:#006449;background:#e2f7ee}.bill33 .Duplicate,.bill33 .Unmatched,.bill33 .bad{color:#90410a;background:#fff0d8}
+.bill33 .bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:14px}
+.bill33 .delta{border-radius:10px;padding:10px 14px;font-weight:650}
+.bill33 .drop{padding:22px;background:#faf8ff;border:1px dashed #b6a4d4;border-radius:12px;margin:15px 0}
+@media(max-width:1200px){.bill33 .entry{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bill33 .brief{display:grid;align-items:center;grid-template-columns:70px minmax(135px,1.45fr) 105px minmax(155px,1.35fr) 95px 80px auto;gap:10px;padding:10px 0;border-top:1px solid var(--edge);font-size:13px}
+.bill33 .brief strong{text-align:right}.bill33 .brief .flag{justify-self:center}
+.bill33 .brief small{display:block}.bill33 .brief select{font-size:12px;height:36px}
+.bill33 .brief button{padding:6px 9px;height:32px}.bill33 .entry[hidden]{display:none}
+.bill33 .brief .Personal{color:#56398c;background:#f1ecfe}
+.bill33 .brief .merchant{overflow-wrap:anywhere}
+@media(max-width:1100px){.bill33 .brief{grid-template-columns:1fr 1fr 1fr}.bill33 .brief .choice{grid-column:span 2}.bill33 .brief button{justify-self:end}}
+</style>
+<div class="bill33">
+<div class="flex"><div class="steps"><span {% if not bill %}class="on"{% endif %}>1　Upload</span> › <span {% if bill and not payment_step and not legacy %}class="on"{% endif %}>2　Review matches</span> › <span {% if payment_step or legacy %}class="on"{% endif %}>3　Confirm payment</span></div>
+<a href="{% if bill %}{{url}}{% else %}{{base}}{% endif %}">{% if bill %}All statements{% else %}Prepaids & installments{% endif %} →</a></div>
 {% if not bill %}
-<p>Upload a UTF-8 CSV of PHP charges only. Use the header <code>date,description,amount</code> and one line per posted purchase or installment.</p>
-<p class="hint">Example<br><code>2026-12-12,Software,1299.00</code><br>Use positive amounts without thousands separators. Exclude payments, opening balances and totals. Credits and partial payments require separate review.</p>
-<form method="post" enctype="multipart/form-data">{% csrf_token %}<div class="formgrid"><label>Credit card<select name="card" required>{% for card in cards %}<option value="{{card.pk}}">{{card}}</option>{% endfor %}</select></label><label>Statement CSV<input type="file" name="csv" required accept=".csv"></label></div>
-<button>Preview matches</button> <a href="?page=Banks">Manage credit cards</a></form>
+<section><h2>Upload a card statement</h2><p>Choose the month your statement ends. Check the extracted charges before linking any payment.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+<div class="grid"><label>Credit card<select name="card" required>{% for c in cards %}<option value="{{c.pk}}">{{c}}</option>{% endfor %}</select></label>
+<label>Statement month<input readonly value="{{first|date:'F Y'}}"></label></div>
+<div class="drop"><label>Statement file · PDF or CSV<input type="file" name="csv" accept=".pdf,.csv" required></label><small>Up to 5 MB and 100 rows. Use an unlocked PDF with selectable text. Scans need OCR first.</small></div>
+<details><summary>CSV format</summary><p>Use date,description,amount with YYYY-MM-DD dates and posted PHP amounts. Optional columns include type, currency, start, end, due_date, opening and closing. Give credits, refunds and payments a type or use negative amounts.</p></details>
+<div class="bar"><button>Upload & review</button><a href="?page=Banks">Manage cards</a></div></form></section>
 {% else %}
-<p>{{bill.card}} · <a href="{{base}}&file={{bill.file_id}}">Download statement</a></p>
-{% if bill.transfer_id %}<p class="pill green">Reconciled · ₱{{bill.transfer.php|floatformat:"2g"}} · {{bill.transfer.day}} · Transfer #{{bill.transfer_id}}</p>
-{% for line in bill.statementline_set.all %}<div class="flex line">{% if line.charge_id %}{{line.charge.title}} <b>₱{{line.charge.php}}</b>{% else %}{{line.due.plan.purchase.title}} · Installment {{line.due.number}} <b>₱{{line.due.amount}}</b>{% endif %}</div>{% endfor %}
+<section><div class="flex"><h2>{{bill.card}}</h2><a href="{{base}}&file={{bill.file_id}}">Download original</a></div>
+{% if legacy %}<p>Reconciled · ₱{{bill.transfer.php}} · Transfer #{{bill.transfer_id}}</p><a href="{{link}}&edit=1">Correct legacy statement</a>
+{% elif payment_step %}
+<div class="metrics26"><div>Closing balance<b>₱{{bill.closing|floatformat:"2g"}}</b></div><div>Payments linked<b>₱{{bill.paid|floatformat:"2g"}}</b></div><div>{{bill.status}} · Remaining<b>₱{{bill.balance|floatformat:"2g"}}</b></div><div>Due date<b>{{bill.due_date|date:"M j, Y"}}</b></div></div>
+<div class="flex"><details><summary>{{rows|length}} verified transactions</summary>{% for r in rows %}<p>{{r.day}} · {{r.label}} · {{r.kind}} · ₱{{r.signed}} {% if r.personal %} · Personal{% endif %}</p>{% endfor %}</details><a class="outline" href="{{link}}&edit=1">Correct statement</a></div>
+{% for p in bill.payments.all %}<div class="line">#{{p.transfer_id}} · {{p.transfer.day}} · ₱{{p.transfer.php}}<details><summary>Correct payment</summary><form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{bill.version}}"><input type="hidden" name="link" value="{{p.pk}}"><label>Correction reason<input name="reason" required></label><button name="action" value="undo">Unlink transfer</button></form></details></div>{% endfor %}
+{% if forwarded %}<p class="hint">Balance carried to the next statement. Apply new payments there.</p>{% elif bill.balance > 0 %}<form method="post">{% csrf_token %}<input type="hidden" name="version" value="{{bill.version}}">
+<p>Choose a posted payment. A partial payment keeps the remaining balance open.</p>
+<label>Bank transfer<select name="transfer" required><option value="">Select a transfer</option>{% for p in options %}<option value="{{p.pk}}">₱{{p.php}} · {{p.day}} · {{p.account}} · #{{p.pk}}</option>{% endfor %}</select></label>
+{% if not options %}<p class="hint">No eligible payments. Check <a href="?page=Banks&month={{month}}">Banks & transfers</a> for a PHP transfer to this card.</p>{% endif %}
+{% for d in dues %}<label><input type="checkbox" name="cover" value="{{d.pk}}"> Fully covers {{d.due.plan.purchase.title}} · {{d.day}} · ₱{{d.amount}}</label>{% endfor %}
+<p><label><input type="checkbox" name="confirm" required> I verified this payment and the installments it covers.</label></p>
+<button name="action" value="pay">Confirm payment</button></form>{% endif %}
+<details class="line"><summary>Audit history</summary>{% for v in bill.history.all %}<p>{{v.time}} · {{v.actor}} · {{v.reason}}</p>{% endfor %}</details>
 {% else %}
-<h3>{{review_rows|length}} charges · ₱{{total|floatformat:"2g"}}</h3>
-<p>Review suggested matches. Only unused charges of the same amount appear.</p>
-<form method="post">{% csrf_token %}
-{% for day,label,amount,options,selected in review_rows %}
-<div class="formgrid line"><label for="line{{forloop.counter}}">{{day}} · {{label}} <b>₱{{amount|floatformat:"2g"}}</b></label>
-<select id="line{{forloop.counter}}" name="{{forloop.counter0}}" required><option value="">Review needed</option>{% for k,v in options %}<option value="{{k}}" {% if k == selected %}selected{% endif %}>{{v.0}} · {{v.1}} · {{k}}</option>{% endfor %}</select></div>
-{% endfor %}
-<label>Full bill payment<select name="transfer" required><option value="">Choose a posted PHP transfer</option>{% for p in payments %}<option value="{{p.pk}}">{{p.day}} · {{p.account}} · #{{p.pk}}</option>{% endfor %}</select></label>
-{% if not payments %}<p class="hint">No exact transfer found. Check <a href="?page=Banks&month={{month}}" target="_blank">Banks & transfers</a> and reload this page.</p>{% endif %}
-<p><label><input type="checkbox" name="confirm" required> I verified the statement, matches and full payment.</label></p><button>Confirm reconciliation</button> <a href="{{url}}">Upload another CSV</a></form>
-{% endif %}{% endif %}</section>
-<section><h2>Reconciled statements</h2>{% for b in history %}<p><a href="?page=Prepaids&month={{b.month}}&statement={{b.pk}}">{{b.month}} · {{b.card}} · ₱{{b.transfer.php|floatformat:"2g"}}</a></p>{% empty %}<p>No confirmed statements yet.</p>{% endfor %}</section>
+{% for warning in warnings %}<small>{{warning}}</small>{% endfor %}
+<form method="post" id="review33">{% csrf_token %}<input type="hidden" name="version" value="{{bill.version}}"><input type="hidden" name="count" value="{{count}}">
+<div class="grid">{% for f in header %}<label>{{f.label}}{{f}}{{f.errors}}</label>{% endfor %}</div>
+<div class="flex"><h2>Transactions · PHP</h2><span class="delta {% if difference == 0 %}ok{% else %}bad{% endif %}" id="diff33">{% if difference == None %}Enter balances{% else %}Difference　₱{{difference|floatformat:"2g"}}{% endif %}</span></div>
+<p><small>Amounts use the posted PHP value. Currency identifies the original purchase. Personal rows stay in the bill and are excluded from expenses. Payments on the statement reduce its balance only.</small></p>
+<div id="entries33">{% for f in entries %}
+<div class="brief">
+<span>{{f.day.value|default:"—"}}</span><div class="merchant"><b>{{f.label.value}}</b><small>{{f.kind.value|title}} · {{f.currency.value}}</small></div>
+<strong>{% if f.cleaned_data.signed < 0 %}−{% endif %}₱{{f.amount.value|floatformat:"2g"}}</strong>
+<label class="choice">{% if f.kind.value == "payment" or f.kind.value == "credit" or f.kind.value == "refund" %}Statement adjustment{{f.match.as_hidden}}{% else %}{{f.match}}{% endif %}</label>
+<span class="flag {{f.flag}}">{{f.flag|default:"Check fields"}}</span><label>{{f.personal}} Personal</label>
+<button class="outline edit33" type="button" aria-expanded="false">Edit</button></div>
+<div class="entry" {% if not f.errors and f.flag != "Duplicate" %}hidden{% endif %}>
+<label>Date{{f.day}}</label><label>Merchant or description{{f.label}}</label><label>Type{{f.kind}}</label><label>Currency{{f.currency}}</label><label>Amount ₱{{f.amount}}</label>
+
+<label><input type="checkbox" name="{{f.prefix}}-remove"> Remove</label>
+{% if f.flag == "Duplicate" %}<label class="match">{{f.duplicate}} Verified separate transaction</label>{% endif %}
+{% if f.errors %}{{f.errors}}{% endif %}</div>{% endfor %}</div>
+<div class="bar"><button type="button" id="add33" class="outline">＋ Add row</button><button class="outline" name="action" value="refresh" formnovalidate>Refresh matches</button></div>
+{% if bill.reviewed or bill.transfer_id %}<label>Reason for correction<input name="reason" required maxlength="250"></label>{% endif %}
+<div class="bar"><label><input name="confirm" type="checkbox" required> I verified the rows and balances against the statement.</label><button name="action" value="verify">Continue to payment →</button></div>
+</form>
+<script>
+(()=>{
+ const form=document.querySelector('#review33'),box=document.querySelector('#entries33'),delta=document.querySelector('#diff33');
+ const update=()=>{
+ let cents=Math.round(100*form.elements.opening.value)-Math.round(100*form.elements.closing.value);
+ for(const row of box.querySelectorAll(".entry")){
+ const field=name=>row.querySelector('[name$="-'+name+'"]');
+ if(field('remove').checked)continue;
+ cents+=Math.round(100*field('amount').value)*(['credit','refund','payment'].includes(field('kind').value)?-1:1);
+ }
+ delta.className='delta '+(cents?'bad':'ok');
+ delta.textContent=form.elements.opening.value&&form.elements.closing.value?'Difference　₱'+(cents/100).toFixed(2):'Enter balances';
+ };
+ form.addEventListener('input',update);
+ box.addEventListener('click',ev=>{
+   if(!ev.target.matches('.edit33'))return;
+   const panel=ev.target.parentElement.nextElementSibling;
+   panel.hidden=!panel.hidden;
+   ev.target.setAttribute('aria-expanded',String(!panel.hidden));
+   ev.target.textContent=panel.hidden?'Edit':'Hide';
+ });
+ box.addEventListener('change',ev=>{
+   const brief=ev.target.closest('.brief')||ev.target.closest('.entry').previousElementSibling;
+   const flag=brief.querySelector('.flag');
+   if(flag.textContent!=='Duplicate'){
+     flag.className='flag';flag.textContent='Recheck';
+   }
+ });
+ document.querySelector('#add33').onclick=()=>{
+ const count=form.elements.count;
+ if(+count.value>=100||!box.firstElementChild)return;
+ const brief=box.firstElementChild.cloneNode(true),row=box.querySelector('.entry').cloneNode(true);
+ row.hidden=false;
+ brief.querySelector('.merchant').textContent='New row';
+ brief.firstElementChild.textContent='—';brief.querySelector('strong').textContent='';
+ brief.querySelector('.choice').innerHTML='<select name="0-match"><option value="">Refresh matches</option></select>';
+ row.querySelectorAll('.errorlist,.match').forEach(el=>el.remove());
+ [...brief.querySelectorAll('input,select'),...row.querySelectorAll('input,select')].forEach(i=>{
+ for(const k of ['name','id'])i[k]=i[k].replace(/\d+-/,count.value+'-');
+ if(i.type==='checkbox')i.checked=false;
+ else if(i.tagName==='SELECT')i.selectedIndex=0;
+ else i.value=i.name.endsWith('-currency')?'PHP':'';
+ });
+ brief.querySelector('.flag').textContent='New';
+ box.append(brief,row);count.value=+count.value+1;
+ };
+})();
+</script>
+{% endif %}</section>{% endif %}
+{% if not bill %}<section><h2>Statements & upcoming payments</h2><div class="scroll26"><table><thead><tr><th>Card</th><th>Month</th><th>Due date</th><th>Status</th><th class="num26">Remaining</th><th></th></tr></thead><tbody>
+{% for b in history %}<tr><td><b>{{b.card.name}}</b></td><td>{{b.month}}</td><td>{{b.due_date|default:"—"}}</td><td><span class="pill {% if b.status == 'Reconciled' %}green{% else %}Pending{% endif %}">{{b.status}}</span></td><td class="num26">{% if b.status == "Carried forward" %}See next bill{% elif b.reviewed or b.transfer_id %}₱{{b.balance|floatformat:"2g"}}{% else %}—{% endif %}</td><td><a href="?page=Prepaids&month={{b.month}}&statement={{b.pk}}">Open →</a></td></tr>{% empty %}<tr><td colspan="6">Upload your first statement to get started.</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+</div>

@@ -511,17 +511,19 @@ def cash_summary(rows, *, basis="posted", book=None):
             if not ((basis == "accrual" and hasattr(row, "prepaid")) or
                     (basis == "cash" and (hasattr(row, "card_plan") or hasattr(row, "bill_line")))):
                 costs[row.category]+=row.php
-        elif basis == "cash" and (hasattr(row, "settles_due") or hasattr(row, "card_bill")):
+        elif basis == "cash" and (hasattr(row, "settles_due") or hasattr(row, "card_bill") or hasattr(row,"remittance")):
             costs["Card payments"] += row.php
         costs["Bank & transfer fees"]+=row.bank_fee
     if basis == "accrual":
+        for label, value in book["adjustments"].items():
+            costs[label] += value
         for label, value in book["allocations"].items():
             costs[label] += value
         costs["Installment interest"] += book["interest"]
         costs["Installment fees"] += book["fees"]
     income=sum(revenue.values(),Decimal(0))
     spent=sum(costs.values(),Decimal(0))
-    parts=[(k,fmt(v),round(100*v/spent,2)) for k,v in sorted(
+    parts=[(k,fmt(v),round(100*v/spent,2) if spent else 0) for k,v in sorted(
         costs.items(),key=lambda pair:-pair[1]) if v]
     return dict(income=income,spent=spent,net=income-spent,revenue=sorted(revenue.items()),parts=parts,missing=missing)
 
@@ -793,6 +795,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         form=forms_for(r,kind,pk,first,today)
         obj=form.instance
         if isinstance(obj, CashEntry) and installments.locked(obj) and r.method == "GET":
+            if hasattr(obj,"remittance"):
+                bill = obj.remittance.statement
+                return redirect(f"/?page=Prepaids&statement={bill.pk}&month={bill.month}")
             if hasattr(obj,"card_bill"):
                 return redirect(f"/?page=Prepaids&statement={obj.card_bill.pk}&month={obj.card_bill.month}")
             source = obj.settles_due.plan.purchase_id if hasattr(obj, "settles_due") else obj.pk
@@ -858,6 +863,8 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     periods=int(q.get("range","6")) if q.get("range") in ("3","6","12") else 6
     start=month_shift(first,1-periods)
     ledger=CashEntry.objects.filter(void=False).select_related("account","destination","invoice","payroll","prepaid","card_plan","settles_due__plan","card_bill","bill_line").prefetch_related(Prefetch("financefile_set",queryset=FinanceFile.objects.defer("encrypted"))).order_by("-day","-pk")
+    if page in ("Finance","Reports","Expenses"):
+        ledger = ledger.exclude(bill_line__personal=True)
     months=defaultdict(list)
     for item in ledger.filter(day__gte=start,day__lt=nxt):
         months[item.day.replace(day=1)].append(item)
@@ -870,6 +877,9 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         cash=cash_summary(rows,basis="cash")
         if page=="Reports":
             accrual=cash_summary(rows,basis="accrual",book=book)
+            actual_cards = [e for e in rows if e.kind=="Transfer" and
+                            any(hasattr(e,key) for key in ("card_bill","remittance","settles_due"))]
+            card_total = sum(e.php for e in actual_cards)
     if page in ("Reports","Expenses"):
         vat_month=vat_summary(rows)
         quarter=(first.month-1)//3+1

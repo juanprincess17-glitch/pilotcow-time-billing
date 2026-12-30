@@ -869,7 +869,7 @@ class CardPaymentDue(m.Model):
         if self.payment_id:
             return self.payment
         if hasattr(self, "bill_line"):
-            return self.bill_line.statement.transfer
+            return self.bill_line.settled or self.bill_line.statement.transfer
 
     @property
     def amount(self):
@@ -885,6 +885,15 @@ class CardPaymentDue(m.Model):
 
 
 class CardStatement(m.Model):
+    digest = m.CharField(max_length=64, null=True, unique=True)
+    reviewed = m.BooleanField(default=False)
+    start = m.DateField(null=True)
+    end = m.DateField(null=True)
+    due_date = m.DateField(null=True)
+    opening = m.DecimalField(max_digits=16, decimal_places=2, default=0)
+    closing = m.DecimalField(max_digits=16, decimal_places=2, default=0)
+    version = m.PositiveIntegerField(default=0)
+
     card = m.ForeignKey(BankAccount, on_delete=m.PROTECT)
     month = m.CharField(max_length=7)
     file = m.OneToOneField(FinanceFile, on_delete=m.PROTECT)
@@ -892,10 +901,31 @@ class CardStatement(m.Model):
 
     class Meta:
         constraints = [m.UniqueConstraint(fields=["card","month"], condition=m.Q(transfer__isnull=False),
-                                          name="one_confirmed_card_statement")]
+                                          name="one_confirmed_card_statement"),
+                       m.UniqueConstraint(fields=["card","month"], condition=m.Q(reviewed=True),
+                                          name="one_reviewed_bill")]
 
 
 class StatementLine(m.Model):
+    personal = m.BooleanField(default=False)
+    settled = m.ForeignKey(CashEntry, null=True, related_name="settled_lines", on_delete=m.PROTECT)
+    kind = m.CharField(max_length=20, default="purchase")
+    day = m.DateField(null=True)
+    amount = m.DecimalField(max_digits=16,decimal_places=2,default=0)
+
     statement = m.ForeignKey(CardStatement, on_delete=m.PROTECT)
     charge = m.OneToOneField(CashEntry, null=True, related_name="bill_line", on_delete=m.PROTECT)
     due = m.OneToOneField(CardPaymentDue, null=True, related_name="bill_line", on_delete=m.PROTECT)
+
+
+class CardRemittance(m.Model):
+    statement = m.ForeignKey(CardStatement, related_name="payments", on_delete=m.PROTECT)
+    transfer = m.OneToOneField(CashEntry, related_name="remittance", on_delete=m.PROTECT)
+
+
+class StatementRevision(m.Model):
+    statement = m.ForeignKey(CardStatement, related_name="history", on_delete=m.PROTECT)
+    actor = m.ForeignKey(User, on_delete=m.PROTECT)
+    time = m.DateTimeField(auto_now_add=True)
+    reason = m.CharField(max_length=300)
+    encrypted = m.BinaryField()

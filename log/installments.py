@@ -52,7 +52,7 @@ def allocations(prepaid):
 
 
 def locked(entry):
-    return entry.pk and any(hasattr(entry, key) for key in ("prepaid", "card_plan", "settles_due", "card_bill", "bill_line"))
+    return entry.pk and any(hasattr(entry, key) for key in ("prepaid", "card_plan", "settles_due", "card_bill", "bill_line", "remittance"))
 
 
 def add_prepaid(user, purchase, start, end, submission=None):
@@ -175,7 +175,7 @@ def confirm_schedule(user, plan, forms_list):
         row = CardPaymentDue(plan=plan, number=n, **form.cleaned_data)
         if row.due < plan.purchase.day or (previous and row.due <= previous) or not row.amount:
             raise ValueError(f"Check installment {n}. Dates must increase from purchase and payments must be positive.")
-        if old and old.settlement and any(getattr(old, k) != getattr(row, k) for k in COLUMNS):
+        if old and (old.settlement or hasattr(old,"bill_line")) and any(getattr(old, k) != getattr(row, k) for k in COLUMNS):
             raise ValueError(f"Installment {n} has a reconciled payment and is locked.")
         previous = row.due
         rows.append(row)
@@ -185,7 +185,7 @@ def confirm_schedule(user, plan, forms_list):
         if actual != expected:
             raise ValueError(f"Statement {field} totals ₱{actual:,.2f}. Expected ₱{expected:,.2f}.")
     for row, (old, _) in zip(rows, forms_list):
-        if old and old.settlement:
+        if old and (old.settlement or hasattr(old,"bill_line")):
             continue
         row.pk = old.pk if old else None
         row.save()
@@ -200,7 +200,7 @@ def confirm_schedule(user, plan, forms_list):
 def transfers(purchase, today):
     return CashEntry.objects.filter(
         kind="Transfer", void=False, destination_id=purchase.account_id,
-        account__isnull=False, card_bill__isnull=True, settles_due__isnull=True, day__range=(purchase.day, today),
+        account__isnull=False, card_bill__isnull=True, remittance=None, settles_due__isnull=True, day__range=(purchase.day, today),
         currency="PHP", account__currency="PHP", account__is_credit_card=False,
     ).exclude(account_id=purchase.account_id).select_related("account").order_by("-day", "-pk")
 
@@ -209,7 +209,7 @@ def reconcile(user, plan, data, today):
     if not plan.confirmed:
         raise ValueError("Confirm the bank schedule before reconciling.")
     due = get_object_or_404(plan.dues.select_for_update(), number=data["number"])
-    if due.settlement:
+    if due.settlement or hasattr(due,"bill_line"):
         raise ValueError("This installment is already paid.")
     payment = transfers(plan.purchase, today).select_for_update().filter(pk=data["payment"], php=due.amount).first()
     if not payment or payment.amount - payment.commission != payment.php:
@@ -293,8 +293,14 @@ def month_book(first, nxt, today):
             if first <= row.due < nxt:
                 (forecast if plan.confirmed else estimates_due).append(row)
     forecast.sort(key=lambda row: row.due)
+    from .models import StatementLine
+    adjustments = {}
+    for item in StatementLine.objects.filter(statement__reviewed=True, personal=False,
+            day__gte=first, day__lt=nxt, charge=None, due=None, kind__in=["fee","interest","refund","credit"]):
+        label = "Card " + item.kind
+        adjustments[label] = adjustments.get(label, ZERO) + item.amount
     paid.sort(key=lambda row: row.settlement.day)
-    return dict(paid=paid, paid_total=sum((row.amount for row in paid), ZERO),
+    return dict(adjustments=adjustments, paid=paid, paid_total=sum((row.amount for row in paid), ZERO),
                 prepaids=prepaids, plans=plans, forecast=forecast, estimates_due=estimates_due,
                 balance=balance, amortization=amortization, allocations=recognized, outstanding=outstanding,
                 pending=sum(not plan.confirmed for plan in plans),
@@ -325,7 +331,7 @@ def workspace(request, context):
         return render(request, "business.html", dict(context, book=book, candidates=candidates))
 
     purchase = get_object_or_404(purchases.select_for_update(), pk=q["purchase"])
-    if hasattr(purchase, "bill_line") and request.POST.get("action") == "plan":
+    if hasattr(purchase, "bill_line") and (request.POST.get("action") == "plan" or purchase.bill_line.personal):
         raise ValueError("A settled statement charge cannot be converted.")
     plan = CardPlan.objects.select_for_update().filter(purchase=purchase).first()
     prepaid = getattr(purchase, "prepaid", None)
@@ -373,7 +379,7 @@ def workspace(request, context):
         if plan.confirmed:
             choices = [p for p in transfers(purchase, today) if p.php == p.amount - p.commission]
             for row in plan.rows:
-                row.matches = [p for p in choices if p.php == row.amount]
+                row.matches = [] if hasattr(row,"bill_line") else [p for p in choices if p.php == row.amount]
     return render(request, "business.html", dict(context, purchase=purchase, plan=plan, service=service,
         prepaid=prepaid, terms=terms, link=link, fields=fields, editor=editor,
         allocation=list(allocations(prepaid)) if prepaid else [],

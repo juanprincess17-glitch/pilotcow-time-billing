@@ -210,20 +210,158 @@ class PurchaseSchedules(TestCase):
         self.assertEqual(plan.dues.first().payment.php, 55)
         self.assertEqual(CashEntry.objects.count(), 2)
 
+    def upload(self,raw,month="2024-01"):
+        BankAccount.objects.filter(pk=self.card.pk).update(is_credit_card=True)
+        return self.client.post(f"/?page=Prepaids&month={month}&statement=",dict(
+            card=self.card.pk,csv=SimpleUploadedFile("bill.pdf" if raw.startswith(b"%PDF") else "bill.csv",raw))).url
+
+    def review_data(self,url):
+        response = self.client.get(url)
+        fields = dict(response.context["header"].initial)
+        entries = response.context["entries"]
+        fields.update(count=len(entries),action="verify",version=response.context["bill"].version,confirm="on")
+        for entry in entries:
+            fields.update({k:v for k,v in entry.data.items() if v is not False})
+        return fields
+
     def test_one_statement_transfer(self):
         self.post(**self.terms)
         self.post(**self.schedule)
         charge = CashEntry.objects.create(day=date(2024,1,5),account=self.card,title="Hosting",kind="Expense",php=10,amount=10)
         pay = self.transfer(php=65,amount=65)
-        url = "/?page=Prepaids&month=2024-01&statement="
-        preview = self.client.post(url,dict(card=self.card.pk,csv=SimpleUploadedFile("bill.csv",
-            b"date,description,amount\n2024-01-05,Hosting,10\n2024-01-31,Annual software,55"))).url
-        self.assertContains(self.client.get(preview),"Confirm reconciliation")
-        self.client.post(preview,{"0":"","confirm":"on","transfer":pay.pk})
+        raw = b"date,description,amount,type\n2024-01-05,Hosting,10,purchase\n2024-01-31,Annual software,55,installment"
+        preview = self.upload(raw)
+        self.assertEqual(self.upload(raw),preview)
+        data = dict(self.review_data(preview),start="2024-01-01",end="2024-01-31",due_date="2024-02-15",opening=0,closing=65)
+        self.assertEqual(data["0-match"],f"e{charge.pk}")
+        self.assertEqual(self.client.post(preview,dict(data,closing=66)).status_code,200)
+        result=self.client.post(preview,data)
+        self.assertEqual(result.status_code,302, [str(x) for x in result.context["messages"]] if result.status_code==200 else "")
         self.assertFalse(CardPaymentDue.objects.first().settlement)
         for _ in range(2):
-            self.client.post(preview,{"0":f"e{charge.pk}","1":f"d{CardPaymentDue.objects.first().pk}","confirm":"on","transfer":pay.pk})
+            self.client.post(preview,dict(version=1,action="pay",cover=charge.bill_line.statement.statementline_set.get(due__isnull=False).pk,confirm="on",transfer=pay.pk))
         self.assertEqual(CardPaymentDue.objects.first().settlement, pay)
         self.assertEqual(CashEntry.objects.count(),3)
         self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["cash"]["spent"],65)
         self.assertEqual(self.client.get("/?page=Reports&month=2024-01").context["cash"]["spent"],0)
+
+    def sample_pdf(self):
+        from reportlab.pdfgen.canvas import Canvas
+        from io import BytesIO
+        buf = BytesIO()
+        pdf = Canvas(buf)
+        for n,text in enumerate(["RCBC   SAMPLE ONLY","Statement period: 01/01/2024 - 01/31/2024",
+            "Payment due date: 02/20/2024","Previous balance: 500.00","Total amount due: 3,835.29",
+            "01/03 01/04 PAYMENT RECEIVED 500.00 CR",
+            "01/09 01/10 Cloud hosting 300.00",
+            "01/15 01/16 Grocery 200.00",
+            "01/16 01/16 Refund 50.00 CR",
+            "01/18 01/18 Cashback 12.00 CR",
+            "01/22 01/22 Card fee 20.00",
+            "01/23 01/23 Finance charge 10.00",
+            "01/31 01/31 Higgsfield installment 01/12 3,367.29"]):
+            pdf.drawString(30,790-23*n,text)
+        pdf.save()
+        return buf.getvalue()
+
+    def sample_records(self):
+        # Artificial one-row schedule solely for exercising matching. No RCBC terms inferred.
+        self.expense.title="Higgsfield"
+        self.expense.php=D("3000")
+        self.expense.save()
+        self.post(action="prepaid",start="2024-01-01",end="2024-12-31")
+        plan=CardPlan.objects.create(purchase=self.expense,confirmed=True,term=1,total=D("3367.29"),interest=D("367.29"),fees=0)
+        CardPaymentDue.objects.create(plan=plan,number=1,due=date(2024,1,31),principal=3000,interest=D("367.29"),fees=0)
+        sub=Subscription.objects.create(vendor="Cloud hosting",amount=300,starts=date(2024,1,9),currency="PHP")
+        for name,amount,day in [("Cloud hosting",300,9),("Grocery",200,15)]:
+            CashEntry.objects.create(kind="Expense",title=name,account=self.card,category="Other",day=date(2024,1,day),
+                amount=amount,php=amount,subscription=sub if day==9 else None,renewal=sub.starts if day==9 else None)
+        return self.upload(self.sample_pdf())
+
+    def test_pdf_partial_credit_personal_and_audit(self):
+        from .models import CardStatement,CardRemittance
+        url=self.sample_records()
+        data=self.review_data(url)
+        self.assertEqual(data["due_date"],"2024-02-20")
+        self.assertEqual(data["closing"],"3835.29")
+        self.assertEqual(data["7-kind"],"installment")
+        self.assertTrue(data["7-match"].startswith("d"))
+        self.assertEqual(data["0-kind"],"payment")
+        data["2-personal"]="on"
+        self.assertEqual(self.client.post(url,data).status_code,302)
+        bill=CardStatement.objects.get()
+        report=self.client.get("/?page=Reports&month=2024-01").context
+        self.assertEqual(report["accrual"]["spent"],D("885.29"))
+        first=self.transfer(php=100,amount=100)
+        self.client.post(url,dict(version=1,action="pay",transfer=first.pk,confirm="on"))
+        self.assertEqual(self.client.get(url).context["bill"].balance,D("3735.29"))
+        self.assertFalse(CardPaymentDue.objects.get().settlement)
+        self.client.post(url,dict(version=2,action="pay",transfer=first.pk,confirm="on"))
+        self.assertEqual(CardRemittance.objects.count(),1)
+        edit=url+"&edit=1"
+        correction=self.review_data(edit)
+        correction["1-label"]="Corrected merchant"
+        self.assertEqual(self.client.post(edit,correction).status_code,200)
+        self.assertEqual(self.client.post(edit,dict(correction,reason="Corrected merchant")).status_code,302)
+        second=self.transfer(php=D("3735.29"),amount=D("3735.29"))
+        self.client.post(url,dict(version=3,action="pay",transfer=second.pk,confirm="on",cover=bill.statementline_set.get(due__isnull=False).pk))
+        self.assertEqual(self.client.get(url).context["bill"].status,"Reconciled")
+        self.assertEqual(bill.history.count(),4)
+        self.assertEqual(CardPaymentDue.objects.get().settlement,second)
+        self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["cash"]["spent"],D("3835.29"))
+
+    def test_duplicates_and_unmatched(self):
+        url=self.upload(b"date,description,amount\n2024-01-05,Shop,25\n2024-01-05,Shop,25")
+        self.assertContains(self.client.get(url),"Duplicate")
+        data=dict(self.review_data(url),start="2024-01-01",end="2024-01-31",due_date="2024-02-10",opening=0,closing=50)
+        self.assertEqual(self.client.post(url,data).status_code,200)
+        for i in range(2):
+            data[f"{i}-duplicate"]="on"
+        self.assertContains(self.client.post(url,data),"Link each business charge")
+
+    def test_carry_forward_and_payment_correction(self):
+        from .models import CardRemittance
+        url=self.sample_records()
+        data=self.review_data(url)
+        data["2-personal"]="on"
+        self.assertEqual(self.client.post(url,data).status_code,302)
+        transfer=self.transfer(amount=100,php=100)
+        self.client.post(url,dict(version=1,action="pay",transfer=transfer.pk,confirm="on"))
+        link=CardRemittance.objects.get()
+        self.client.post(url,dict(version=2,action="undo",link=link.pk,reason="Check bank reference"))
+        self.assertFalse(CardRemittance.objects.exists())
+        self.client.post(url,dict(version=3,action="pay",transfer=transfer.pk,confirm="on"))
+        nxt=self.upload(b"date,description,amount,type\n2024-02-01,Payment,100,payment\n2024-02-21,Fee,20,fee","2024-02")
+        next_data=dict(self.review_data(nxt),opening="3835.29",closing="3755.29",start="2024-02-01",end="2024-02-29",due_date="2024-03-18")
+        self.assertEqual(self.client.post(nxt,dict(next_data,opening="20",closing="-60")).status_code,200)
+        self.assertEqual(self.client.post(nxt,next_data).status_code,302)
+        self.assertContains(self.client.get(url),"Balance carried")
+        self.assertEqual(self.client.get(nxt).context["bill"].balance,D("3755.29"))
+        self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["cash"]["spent"],100)
+        self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["card_total"],100)
+        self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["accrual"]["spent"],270)
+
+    def test_password_or_broken_pdf_and_role(self):
+        from .models import CardStatement
+        BankAccount.objects.filter(pk=self.card.pk).update(is_credit_card=True)
+        url="/?page=Prepaids&statement="
+        response=self.client.post(url,dict(card=self.card.pk,csv=SimpleUploadedFile("scan.pdf",b"%PDF-invalid")))
+        self.assertContains(response,"unlocked")
+        self.assertFalse(CardStatement.objects.exists())
+        self.client.force_login(User.objects.create(username="manager33",is_staff=True))
+        self.assertEqual(self.client.get(url).status_code,403)
+
+    def test_split_installment_across_cash_months(self):
+        url=self.sample_records()
+        data=self.review_data(url)
+        self.client.post(url,data)
+        first=self.transfer(amount=1000,php=1000)
+        final=self.transfer(day=date(2024,3,2),amount=D("2835.29"),php=D("2835.29"))
+        self.client.post(url,dict(action="pay",transfer=first.pk,confirm="on",version=1))
+        line=CardPaymentDue.objects.get().bill_line
+        self.client.post(url,dict(action="pay",transfer=final.pk,confirm="on",cover=line.pk,version=2))
+        response=self.client.get("/?page=Reports&month=2024-03")
+        self.assertContains(response,"₱2,835.29 included in cash paid")
+        self.assertEqual(response.context["book"]["paid_total"],D("3367.29"))
+        self.assertEqual(response.context["book"]["outstanding"],0)
+        self.assertEqual(self.client.get("/?page=Reports&month=2024-02").context["card_total"],1000)

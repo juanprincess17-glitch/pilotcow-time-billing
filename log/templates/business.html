@@ -167,8 +167,12 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 {% if page == 'Reports' %}
 <section><div class="flex"><h2>Cash flow in PHP</h2><a class="outline" href="{{base}}&csv=1">Download {{first|date:"M"}} ledger CSV</a></div>
 <div class="table"><table><caption>Financed purchases enter cash flow on the transfer date. Principal reduces the card liability.</caption><tr><th>Month</th><th>Received</th><th>Paid</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.cash.income|floatformat:"2g"}}</td><td>{{c.cash.spent|floatformat:"2g"}}</td><td>{{c.cash.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
+{% if actual_cards %}
+<section><div class="row26"><h2>Card payments · {{first|date:"F Y"}}</h2><b>₱{{card_total|floatformat:"2g"}} included in cash paid</b></div>
+{% for t in actual_cards %}<div class="line flex"><span>{{t.day}} · #{{t.pk}} · {{t.account.name}} → {{t.destination.name}}
+{% if t.remittance %}<a href="?page=Prepaids&statement={{t.remittance.statement_id}}&month={{t.remittance.statement.month}}">View statement</a>{% endif %}</span><b>₱{{t.php|floatformat:"2g"}}</b></div>{% endfor %}</section>{% endif %}
 {% if book.paid %}
-<section><div class="row26"><h2>Card payments · {{first|date:"F Y"}}</h2><b>₱{{book.paid_total|floatformat:"2g"}} included in cash paid</b></div>
+<section><h2>Installments fully covered · {{first|date:"F Y"}}</h2><p>These amounts include earlier partial payments. They are shown for reference only.</p>
 <div class="scroll26"><table><thead><tr><th>Transfer date</th><th>Purchase</th><th>Due</th><th class="num26">Principal</th><th class="num26">Interest</th><th class="num26">Fees</th><th class="num26">Paid · PHP</th></tr></thead>
 <tbody>{% for d in book.paid %}<tr><td>{{d.settlement.day}} · #{{d.settlement.pk}}</td><td><a href="?page=Prepaids&month={{month}}&purchase={{d.plan.purchase_id}}#schedule">{{d.plan.purchase.title}}</a></td><td>{{d.due}}</td>
 <td class="num26">{{d.principal|floatformat:"2g"}}</td><td class="num26">{{d.interest|floatformat:"2g"}}</td><td class="num26">{{d.fees|floatformat:"2g"}}</td><td class="num26"><b>{{d.amount|floatformat:"2g"}}</b></td></tr>{% endfor %}</tbody></table></div></section>
