@@ -1,7 +1,7 @@
 {% if page == "Expenses" %}
 <div class="tiles pair">
 <section class="ap">Accounts payable<b>₱{{ap.total|floatformat:"2g"}}</b><small>{% if ap.current %}Unpaid salaries and {{first|date:"F"}} renewals{% else %}Open items for {{first|date:"F Y"}}{% endif %}{% if ap.missing %} · Incomplete{% endif %}{% if ap.samples %} · Sample rates{% endif %}</small></section>
-<section>Expenses paid<b>₱{{summary.spent|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Includes payroll and fees</small></section>
+<section>Cash paid<b>₱{{cash.spent|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Includes payroll and fees</small></section>
 </div>
 {% endif %}
 <section><details class="obligations" {% if page == "Expenses" %}open{% endif %}>

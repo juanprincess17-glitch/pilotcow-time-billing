@@ -23,9 +23,15 @@
 <button name="decision" value="Approved" class="cta">Approve &amp; issue letter</button> <button name="decision" value="Rejected">Reject</button></form>{% endif %}</details>{% empty %}<p class="empty26">No requests yet.</p>{% endfor %}</section>
 <section><h2>Calendar · {{selected|date:"F Y"}}</h2><div class="scroll26"><table class="calendar26"><thead><tr><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr></thead>
 <tbody>{% for week in grid %}<tr>{% for d,names in week %}<td {% if names %}class="on26"{% endif %}>{% if d %}{{d}}{% for name in names %}<small>{{name}}</small>{% endfor %}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
+{% elif refresh_kind %}{% include "document_updates.html" %}
 {% elif editing_slip %}{% include "payslip_edit30.html" %}
 {% elif doc %}{% if doc.kind == "Payslip" %}<a href="?page=Documents&tab=payslips">← Monthly payslips</a>{% else %}<a href="?page=Documents">← All files</a>{% endif %}
 <section><h2>{{doc.title}}</h2><small>{{doc.kind}} · {{doc.month}} · {{payload.employee}} · Issued by {{payload.issued_by}}</small>
+{% if staff and doc.kind == "NDA" %}
+{% if replacement %}<p>This request was replaced. <a href="?page=Documents&amp;doc={{replacement.current_id}}">View replacement →</a></p>
+{% elif doc.requested and not doc.signed %}<p><a class="outline" href="?page=Documents&amp;refresh=nda">Update pending NDAs</a></p>{% endif %}
+{% if previous_request %}<p><a href="?page=Documents&amp;doc={{previous_request.original_id}}">View previous request</a></p>{% endif %}
+{% endif %}
 {% if payload.payslip %}
 <div class="row26" style="margin:14px 0">
 <b>Employee ID · {{payload.payslip.employee_id}} · v{{payload.payslip.revision|default:1}}</b>
@@ -41,9 +47,10 @@
 {% endif %}
 <div style="white-space:pre-wrap;overflow-wrap:anywhere;margin:24px 0">{{payload.body}}</div>
 {% if payload.file %}<p><a href="?page=Documents&doc={{doc.pk}}&download&original">Download original PDF ↓</a></p>{% endif %}
-{% if doc.signed %}<h3>Signed by {{payload.signature}} · {{doc.signed}}</h3>
-{% elif doc.requested %}<p>Awaiting signature</p>{% if u == doc.employee %}
-<form method="post">{% csrf_token %}<input name="document" type="hidden" value="{{doc.pk}}">
+{% if doc.signed %}<h3>Signed by {{payload.signature}} · {{doc.signed}}</h3>{% if payload.signature_method == "upload" %}<p>The signed PDF includes the employee’s signature image on page 3.</p>{% endif %}
+{% elif doc.requested and not replacement %}<p>Awaiting signature</p>{% if u == doc.employee %}
+<form method="post" {% if payload.nda %}enctype="multipart/form-data" id="signNda31"{% endif %}>{% csrf_token %}<input name="document" type="hidden" value="{{doc.pk}}">
+{% if payload.nda %}{% include "employee_signature31.html" %}{% endif %}
 <label><input type="checkbox" name="accept" value="yes" required> I have read and agree to this document and any attached PDF. I consent to signing electronically.</label>
 {% if payload.payslip.revision %}<input type="hidden" name="revision" value="{{payload.payslip.revision}}">{% endif %}
 <label>Type your name exactly as shown · {{viewer}}<input name="signature" required></label>

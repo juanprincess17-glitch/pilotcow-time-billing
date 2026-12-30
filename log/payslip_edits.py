@@ -81,7 +81,7 @@ class Correction(forms.Form):
 
 @transaction.atomic
 def edit(request, context):
-    from .people25 import encode, read
+    from .people25 import read
     if not request.user.is_staff:
         raise PermissionDenied
     key = request.GET.get("doc", "")
@@ -104,19 +104,26 @@ def edit(request, context):
             updated = form.corrected(slip, config, code)
             if not form.release:
                 return payslips.response(updated,preview=True)
-            PayslipRevision.objects.create(document=document, version=updated["revision"]-1,
-                encrypted=document.encrypted, signed=document.signed, changed_by=request.user)
-            # Employee acknowledgments belong only to the version actually reviewed.
-            for key in ("stamp","signature","user_id","original"):
-                payload.pop(key,None)
-            old_summary = payslips.summary(slip)
-            note = payload.get("body","").removeprefix(old_summary)
-            payload.update(payslip=updated, body=payslips.summary(updated)+note,
-                           revision_reason=form.cleaned_data["reason"])
-            document.encrypted = encode(payload)
-            document.signed = None
-            document.save(update_fields=["encrypted","signed"])
+            release_correction(document, payload, updated, request.user, form.cleaned_data["reason"])
             messages.success(request,"Corrected payslip released. The previous version is in the version history.")
             return redirect(f"/?page=Documents&doc={document.pk}")
     context.update(can_configure=owner(request.user),editing_slip=document,original_slip=slip,edit_form=form,employee_code=code,config=config)
     return render(request,"people25.html",context)
+
+
+def release_correction(document, payload, updated, actor, reason):
+    """The caller holds the current document lock for the whole transaction."""
+    from .people25 import encode
+    slip = payload["payslip"]
+    PayslipRevision.objects.create(document=document, version=updated["revision"]-1,
+        encrypted=document.encrypted, signed=document.signed, changed_by=actor)
+    # Employee acknowledgments belong only to the version actually reviewed.
+    for key in ("stamp","signature","user_id","original"):
+        payload.pop(key,None)
+    old_summary = payslips.summary(slip)
+    note = payload.get("body","").removeprefix(old_summary)
+    payload.update(payslip=updated, body=payslips.summary(updated)+note,
+                   revision_reason=reason)
+    document.encrypted = encode(payload)
+    document.signed = None
+    document.save(update_fields=["encrypted","signed"])

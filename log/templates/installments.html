@@ -1,0 +1,78 @@
+{% if reviewing %}{% include "card_review.html" %}{% else %}
+<p><a class="outline" href="{{base}}&statement=">Reconcile monthly card statement →</a></p>
+<style>
+.pc32 section{min-width:0;overflow-wrap:anywhere}.pc32 .row26{margin-bottom:12px}
+.pc32 .warn32{color:#794809;background:#fff6e1;padding:13px 16px;border-radius:10px;margin:13px 0}
+.pc32 summary{font-weight:650;color:var(--plum)}.pc32 .formgrid input:not([type=checkbox]){width:100%}
+.pc32 .pair32{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.pc32 .entry32{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:12px 0 0}
+.pc32 .entry32 label{flex:1;min-width:min(100%,180px)}.pc32 select{width:100%;display:block}
+.pc32 .schedule32 input{width:100%;min-width:104px}.pc32 .schedule32 input[type=date]{min-width:146px}
+.pc32 .metrics26>div:first-child{background:linear-gradient(120deg,#482360,#703489);color:#fff}
+.pc32 .metrics26>div:first-child :is(b,small,.ico26){color:#fff}
+.pc32 .metrics26 b{margin:6px 0}.pc32 small{display:block}
+.pc32 .match32{display:flex;gap:5px;min-width:240px}.pc32 .match32 select{min-width:120px;max-width:260px}
+@media(max-width:920px){.pc32 .pair32{display:block}}
+@media(max-width:540px){.workspace .pc32 .metrics26{grid-template-columns:1fr 1fr;gap:8px}.pc32 .metrics26>div{padding:12px}.pc32 .metrics26>div>b{font-size:16px}}
+</style>
+<div class="pc32">
+{% if purchase %}
+<div class="row26"><a href="{{base}}">← All purchases & plans</a><a href="?page=Reports&month={{month}}">Financial reports →</a></div>
+<section>
+<div class="row26"><div><h2>{{purchase.title}}</h2><small>Expense #{{purchase.pk}} · {{purchase.day}} · {{purchase.account}}{% if purchase.subscription_id %} · <a href="?page=Renewals">Subscription</a>{% endif %}</small></div>
+<div class="num26"><b>₱{{purchase.php|floatformat:"2g"}}</b><small>{% if purchase.currency != "PHP" %}{{purchase.currency}} {{purchase.amount|floatformat:"-4g"}} · {% endif %}{{purchase.category}}</small></div></div>
+<div class="line"><b>Vendor invoice</b> {{purchase.invoice_ref}}
+{% for doc in invoices %}<div class="flex"><a data-expense-view href="?page=Expenses&month={{month}}&documents=1&preview={{doc.pk}}">View {{doc.name}}</a><a href="{{base}}&file={{doc.pk}}">Download</a></div>{% endfor %}
+<details><summary>Attach vendor invoice</summary><form class="entry32" method="post" enctype="multipart/form-data">{% csrf_token %}<label>Invoice · 5 MB max<input type="file" name="files" required></label><button class="outline" name="action" value="invoice">Attach invoice</button></form></details></div>
+<small>Schedules use this posted purchase once. Its amount and payment account are locked after setup.</small>
+</section>
+<div class="pair32">
+<section><h2>Prepaid expense</h2>
+{% if prepaid %}<p>{{prepaid.start}} – {{prepaid.end}}</p>
+<details open><summary>Monthly allocation · PHP</summary><div class="scroll26"><table><thead><tr><th>Service</th><th class="num26">Amortized</th><th class="num26">Balance</th></tr></thead>
+<tbody>{% for day,amount,balance in allocation %}<tr><td>{{day|date:"M Y"}}</td><td class="num26">{{amount|floatformat:"2g"}}</td><td class="num26">{{balance|floatformat:"2g"}}</td></tr>{% endfor %}</tbody></table></div></details>
+{% else %}<p>Spread the posted PHP cost across the service period. Partial months are prorated by days covered. The last month absorbs any rounding difference.</p>
+<form method="post">{% csrf_token %}<div class="formgrid">{{service.as_div}}</div><button name="action" value="prepaid">Mark as prepaid</button></form>{% endif %}</section>
+<section><h2>Credit card installments</h2>
+{% if plan %}
+<p><span class="pill {% if not plan.confirmed %}Pending{% elif not plan.remaining %}green{% endif %}">{{plan.status}}</span> · {{plan.remaining}} of {{plan.term}} remaining</p>
+<div class="flex line">Principal <b>₱{{plan.principal|floatformat:"2g"}}</b></div>
+<div class="flex line">Interest / fees <b>₱{{plan.interest|floatformat:"2g"}} / ₱{{plan.fees|floatformat:"2g"}}</b></div>
+<div class="flex line">Total payable <b>₱{{plan.total|floatformat:"2g"}}</b></div>
+{% if plan.quoted %}<div class="flex line">Quoted monthly <b>₱{{plan.quoted|floatformat:"2g"}}</b></div>{% endif %}
+{% if plan.gap %}<p class="warn32"><b>₱{{plan.gap|floatformat:"2g"}} schedule discrepancy</b><br>The quote × {{plan.term}} is {% if plan.discrepancy > 0 %}above{% else %}below{% endif %} the total. {% if plan.confirmed %}Using the confirmed statement.{% else %}Wait for the statement for exact dates and the final payment.{% endif %}</p>{% endif %}
+<div class="flex line">Outstanding principal <b>₱{{plan.outstanding|floatformat:"2g"}}</b></div>
+<div class="flex line">Next payment <b>{{plan.next_due|default:plan.status}}{% if plan.next_due and not plan.confirmed %} · estimate{% endif %}</b></div>
+{% if plan.agreement_id %}<a href="{{base}}&file={{plan.agreement_id}}">Download installment agreement · {{plan.agreement.name}}</a>
+{% else %}<form method="post" class="entry32" enctype="multipart/form-data">{% csrf_token %}<label>Installment agreement · 5 MB max<input type="file" name="agreement" required></label><button class="outline" name="action" value="agreement">Attach agreement</button></form>{% endif %}
+{% elif purchase.account.currency == "PHP" %}
+<p>Convert this purchase using its ₱{{purchase.php|floatformat:"2g"}} principal. Enter all amounts in PHP. Leave the date blank until known.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}{{terms.non_field_errors}}<div class="formgrid">{% for f in terms %}{% if f.name != "card" %}<div>{{f.label_tag}}{{f}}{{f.errors}}</div>{% endif %}{% endfor %}</div>
+<label>Installment agreement (optional) · 5 MB max<input type="file" name="agreement"></label>
+<p><label>{{terms.card}} {{terms.card.label}}</label>{{terms.card.errors}}</p>
+<button name="action" value="plan">Create installment plan</button></form>
+{% else %}<p>Installment plans require a PHP credit card account.</p>{% endif %}</section></div>
+{% if plan %}{% include 'card_schedule.html' %}{% endif %}
+{% else %}
+<div class="row26"><span>Balances at the end of {{first|date:"F Y"}} · PHP</span><a class="cta" href="?page=Ledger&month={{month}}&add=Expense&prepay=1">＋ New prepaid expense</a></div>
+<div class="metrics26">
+<div>{% include "ico26.html" with icon="money" %}Prepaid balance<b>₱{{book.balance|floatformat:"2g"}}</b><small>Unamortized cost</small></div>
+<div>{% include "ico26.html" with icon="chart" %}Amortization<b>₱{{book.amortization|floatformat:"2g"}}</b><small>{{first|date:"F"}} expense</small></div>
+<div>{% include "ico26.html" with icon="bank" %}Card principal<b>₱{{book.outstanding|floatformat:"2g"}}</b><small>Outstanding after payments</small></div>
+<div>{% include "ico26.html" with icon="calendar" %}Installments due<b>₱{{book.due_total|floatformat:"2g"}}</b><small>₱{{book.unpaid|floatformat:"2g"}} still unpaid</small></div>
+</div>
+<section><h2>Use an existing expense</h2><small>Select the original vendor charge to manage its service period or convert a credit card purchase. Only posted expenses with a payment account and PHP amount appear.</small>
+<form class="entry32" method="get"><input type="hidden" name="page" value="Prepaids"><input type="hidden" name="month" value="{{month}}">
+<label>Purchase · all months<select name="purchase" required><option value="">Select a purchase</option>{% for e in candidates %}<option value="{{e.pk}}">#{{e.pk}} · {{e.day|date:"M j, Y"}} · {{e.title}} · ₱{{e.php|floatformat:"2g"}} · {{e.account.name}}</option>{% endfor %}</select></label><button>Open purchase</button></form>
+{% if q.subscription or q.card %}<a href="{{base}}">Clear purchase filter</a>{% endif %}</section>
+<section><div class="row26"><h2>Prepaid balances</h2><a href="?page=Reports&month={{month}}">Income statement →</a></div>
+<div class="scroll26"><table><thead><tr><th>Vendor / account</th><th>Service period</th><th class="num26">Original</th><th class="num26">Cost · PHP</th><th class="num26">{{first|date:"M"}} expense</th><th class="num26">Balance</th></tr></thead>
+<tbody>{% for p in book.prepaids %}<tr><td><a href="{{base}}&purchase={{p.purchase_id}}"><b>{{p.purchase.title}}</b></a><small>{{p.purchase.account.provider}} · {{p.purchase.account.name}}</small></td><td>{{p.start}} – {{p.end}}</td><td class="num26">{{p.purchase.currency}} {% if p.purchase.currency == "PHP" %}{{p.purchase.amount|floatformat:"2g"}}{% else %}{{p.purchase.amount|floatformat:"-4g"}}{% endif %}</td><td class="num26">{{p.purchase.php|floatformat:"2g"}}</td><td class="num26">{{p.monthly|floatformat:"2g"}}</td><td class="num26"><b>{{p.balance|floatformat:"2g"}}</b></td></tr>{% empty %}<tr><td colspan="6">Select a purchase above to allocate its service cost.</td></tr>{% endfor %}</tbody></table></div></section>
+<section><div class="row26"><h2>Installment plans</h2><small>Current status · all months</small></div>
+<div class="scroll26"><table><thead><tr><th>Vendor / card</th><th>Next payment</th><th>Remaining</th><th class="num26">Total interest</th><th class="num26">Principal left</th><th>Status</th></tr></thead><tbody>
+{% for p in book.plans %}<tr><td><a href="{{base}}&purchase={{p.purchase_id}}"><b>{{p.purchase.title}}</b></a><small>{{p.purchase.account.provider}} · {{p.purchase.account.name}}</small></td><td>{{p.next_due|default:"—"}}{% if p.next_due and not p.confirmed %}<small>Estimate</small>{% endif %}</td><td>{{p.remaining}} / {{p.term}}</td><td class="num26">₱{{p.interest|floatformat:"2g"}}</td><td class="num26"><b>₱{{p.outstanding|floatformat:"2g"}}</b></td><td><span class="pill {% if not p.remaining %}green{% else %}Pending{% endif %}">{{p.status}}</span>{% if p.gap and not p.confirmed %}<small class="minus">₱{{p.gap|floatformat:"2g"}} discrepancy</small>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6">Choose a posted card purchase above to create a plan.</td></tr>{% endfor %}</tbody></table></div></section>
+{% include "card_forecast.html" %}
+{% endif %}
+</div>
+{% endif %}

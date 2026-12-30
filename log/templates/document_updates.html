@@ -1,0 +1,78 @@
+<a href="{{back}}">← Back to {% if is_nda %}agreements{% else %}payslips{% endif %}</a>
+<section id="updates31">
+<style>
+#updates31 .scope31{background:#f8f6fc;border-radius:12px;padding:16px;margin:16px 0}
+#updates31 .scope31 p{margin:5px 0;color:#535d77}
+#updates31 .scope31 label{margin:10px 0}
+#updates31 .update31{display:grid;grid-template-columns:minmax(166px,1fr) 2fr auto;align-items:center;gap:18px;border-top:1px solid #e5e4ee;padding:18px 0}
+#updates31 .update31 label,#updates31 .select31{display:flex;align-items:center;gap:12px;margin:0;cursor:pointer}
+#updates31 .update31 small{display:block;margin-top:4px}
+#updates31 .change31{display:grid;grid-template-columns:minmax(82px,1fr) 3fr;gap:6px 10px;font-size:13px;overflow-wrap:anywhere}
+#updates31 .change31 span{color:#626b82}
+#updates31 .change31 strong{color:#106651}
+#updates31 .select31{padding:15px 0}
+#updates31 .release31{border-top:1px solid #e0d9eb;padding-top:6px}
+#updates31 .update31 .actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:850px){#updates31 .update31{grid-template-columns:1fr;gap:12px}#updates31 .update31 .actions{justify-content:flex-end}}
+</style>
+<h2>{% if is_nda %}Update pending NDAs{% else %}Update past payslips{% endif %}</h2>
+{% if is_nda %}
+<p>Replace outstanding requests with the current company address and Section 6 venue. Each employee keeps their original effective date and contractor address. Signed and uploaded agreements are excluded.</p>
+{% else %}
+<p>Match each released payslip to its employee’s permanent ID. Earnings, deductions, payment dates and amounts stay unchanged.</p>
+{% endif %}
+<form method="get" class="scope31">
+<input type="hidden" name="page" value="Documents"><input type="hidden" name="refresh" value="{{refresh_kind}}">
+<b>{{config.company}}</b>
+<p>{{config.location}}</p>
+{% if is_nda %}<small>Section 6 · Proper courts serving Cabatuan, Isabela, Philippines</small>
+{% else %}<label><input type="checkbox" name="details" value="1" {% if details %}checked{% endif %} onchange="this.form.requestSubmit()"> Also update company details and fill missing joining dates from verified profiles</label>{% endif %}
+{% if can_sign %}<label><input type="checkbox" name="ink" value="1" {% if use_ink %}checked{% endif %} onchange="this.form.requestSubmit()"> Include my saved signature · {{config.signatory}}</label>{% endif %}
+<noscript><button>Refresh list</button></noscript>
+</form>
+<div class="row26"><h3>Ready to review · {{update_rows|length}}</h3><small>{{unchanged}} up to date · {{blocked|length}} need attention</small></div>
+{% if update_rows %}
+<form method="post" id="review31">{% csrf_token %}
+<label class="select31"><input type="checkbox" id="all31"> Select all</label>
+{% for row in update_rows %}
+<div class="update31">
+<label><input type="checkbox" name="selected" value="{{row.token}}"><span><b>{{row.employee}}</b><small>{{row.month}}</small>
+{% if row.acknowledge %}<small>Requires a new acknowledgment</small>{% endif %}</span></label>
+<div class="change31">
+{% for label,old,new in row.changes %}<b>{{label}}</b><div><span>{{old}}</span> → <strong>{{new}}</strong></div>{% endfor %}
+</div>
+<div class="actions">
+<a href="?page=Documents&amp;doc={{row.pk}}&amp;preview" target="_blank" rel="noopener">Current PDF</a>
+<a class="outline" href="?page=Documents&amp;refresh={{refresh_kind}}{% if details %}&amp;details=1{% endif %}{% if use_ink %}&amp;ink=1{% endif %}&amp;preview_update={{row.token}}" target="_blank" rel="noopener">{% include "ico26.html" with icon="eye" %}Preview update</a>
+</div></div>
+{% endfor %}
+<div class="release31">
+<label><input type="checkbox" required name="confirm" value="yes"> {% if is_nda %}I reviewed the replacements. Retire the old signing links and request signatures on the new NDAs.{% else %}I reviewed the corrections. Release the selected payslips to their employees.{% endif %}{% if use_ink %} I authorize my saved signature on these documents.{% endif %}</label>
+<div class="row26"><small id="count31" role="status">Original versions remain in admin history.</small>
+<button class="cta" type="submit">{% if is_nda %}Replace selected requests{% else %}Release selected corrections{% endif %}</button></div>
+</div></form>
+<script>
+(()=>{
+ const form=document.getElementById('review31'),all=document.getElementById('all31');
+ const boxes=Array.from(form.querySelectorAll('[name=selected]'));
+ function reflect(){
+  const n=boxes.filter(b=>b.checked).length;
+  all.indeterminate=n>0 && n<boxes.length;
+  all.checked=n===boxes.length;
+  form.querySelector('button').disabled=!n || !form.elements.confirm.checked;
+  document.getElementById('count31').textContent=n+' selected · Original versions remain in admin history.';
+ }
+ form.addEventListener('change',e=>{
+  if(e.target===all)boxes.forEach(b=>b.checked=all.checked);
+  if(e.target!==form.elements.confirm)form.elements.confirm.checked=false;
+  reflect();
+ });
+ reflect();
+})();
+</script>
+{% else %}<p>No {% if is_nda %}pending requests{% else %}released payslips{% endif %} need these updates.</p>{% endif %}
+{% if blocked %}
+<h3>Needs attention</h3>
+{% for doc,reason in blocked %}<p><a href="?page=Documents&amp;doc={{doc.pk}}">{{doc.employee.get_full_name|default:doc.employee.username}} · {{doc.month}}</a> · {{reason}}</p>{% endfor %}
+{% endif %}
+</section>

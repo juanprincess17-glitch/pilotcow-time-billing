@@ -1,0 +1,23 @@
+<section><div class="row26"><h2>Monthly card reconciliation · {{first|date:"M Y"}}</h2><a href="{{base}}">Back to plans</a></div>
+{% if not bill %}
+<p>Upload a UTF-8 CSV of PHP charges only. Use the header <code>date,description,amount</code> and one line per posted purchase or installment.</p>
+<p class="hint">Example<br><code>2026-12-12,Software,1299.00</code><br>Use positive amounts without thousands separators. Exclude payments, opening balances and totals. Credits and partial payments require separate review.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}<div class="formgrid"><label>Credit card<select name="card" required>{% for card in cards %}<option value="{{card.pk}}">{{card}}</option>{% endfor %}</select></label><label>Statement CSV<input type="file" name="csv" required accept=".csv"></label></div>
+<button>Preview matches</button> <a href="?page=Banks">Manage credit cards</a></form>
+{% else %}
+<p>{{bill.card}} · <a href="{{base}}&file={{bill.file_id}}">Download statement</a></p>
+{% if bill.transfer_id %}<p class="pill green">Reconciled · ₱{{bill.transfer.php|floatformat:"2g"}} · {{bill.transfer.day}} · Transfer #{{bill.transfer_id}}</p>
+{% for line in bill.statementline_set.all %}<div class="flex line">{% if line.charge_id %}{{line.charge.title}} <b>₱{{line.charge.php}}</b>{% else %}{{line.due.plan.purchase.title}} · Installment {{line.due.number}} <b>₱{{line.due.amount}}</b>{% endif %}</div>{% endfor %}
+{% else %}
+<h3>{{review_rows|length}} charges · ₱{{total|floatformat:"2g"}}</h3>
+<p>Review suggested matches. Only unused charges of the same amount appear.</p>
+<form method="post">{% csrf_token %}
+{% for day,label,amount,options,selected in review_rows %}
+<div class="formgrid line"><label for="line{{forloop.counter}}">{{day}} · {{label}} <b>₱{{amount|floatformat:"2g"}}</b></label>
+<select id="line{{forloop.counter}}" name="{{forloop.counter0}}" required><option value="">Review needed</option>{% for k,v in options %}<option value="{{k}}" {% if k == selected %}selected{% endif %}>{{v.0}} · {{v.1}} · {{k}}</option>{% endfor %}</select></div>
+{% endfor %}
+<label>Full bill payment<select name="transfer" required><option value="">Choose a posted PHP transfer</option>{% for p in payments %}<option value="{{p.pk}}">{{p.day}} · {{p.account}} · #{{p.pk}}</option>{% endfor %}</select></label>
+{% if not payments %}<p class="hint">No exact transfer found. Check <a href="?page=Banks&month={{month}}" target="_blank">Banks & transfers</a> and reload this page.</p>{% endif %}
+<p><label><input type="checkbox" name="confirm" required> I verified the statement, matches and full payment.</label></p><button>Confirm reconciliation</button> <a href="{{url}}">Upload another CSV</a></form>
+{% endif %}{% endif %}</section>
+<section><h2>Reconciled statements</h2>{% for b in history %}<p><a href="?page=Prepaids&month={{b.month}}&statement={{b.pk}}">{{b.month}} · {{b.card}} · ₱{{b.transfer.php|floatformat:"2g"}}</a></p>{% empty %}<p>No confirmed statements yet.</p>{% endfor %}</section>

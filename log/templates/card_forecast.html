@@ -1,0 +1,6 @@
+<section><div class="row26"><h2>Installment budget · {{first|date:"F Y"}}</h2><a href="?page=Prepaids&month={{month}}">Manage plans →</a></div>
+<p><b>₱{{book.due_total|floatformat:"2g"}}</b> due on confirmed schedules · ₱{{book.unpaid|floatformat:"2g"}} unpaid</p>
+{% if book.forecast or book.estimates_due %}<div class="scroll26"><table><thead><tr><th>Due</th><th>Purchase</th><th>Installment</th><th class="num26">Amount</th><th>Status</th></tr></thead><tbody>
+{% for d in book.forecast|add:book.estimates_due %}<tr><td>{{d.due}}</td><td><a href="?page=Prepaids&month={{month}}&purchase={{d.plan.purchase_id}}#schedule">{{d.plan.purchase.title}}</a></td><td>{{d.number}} / {{d.plan.term}}</td><td class="num26">₱{{d.amount|floatformat:"2g"}}</td><td>{% if d.settlement.pk %}Paid · {{d.settlement.day}}{% elif d.plan.confirmed %}Unpaid{% else %}Estimate · excluded{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}
+{% if book.pending %}<small>{{book.pending}} plan{{book.pending|pluralize}} awaiting a statement across all months. Estimates are excluded from confirmed totals.</small>{% endif %}</section>

@@ -393,6 +393,7 @@ class WorksheetRequest(m.Model):
 
 
 class BankAccount(m.Model):
+    is_credit_card = m.BooleanField(default=False, verbose_name="Credit card")
     statement_balance = m.DecimalField(max_digits=16,decimal_places=2,null=True,blank=True)
     balance_date = m.DateField(null=True,blank=True)
     name = m.CharField(max_length=100, unique=True)
@@ -813,3 +814,88 @@ class PayslipRevision(m.Model):
 
     class Meta:
         constraints = [m.UniqueConstraint(fields=["document", "version"], name="unique_payslip_revision")]
+
+
+class NDAReplacement(m.Model):
+    """Keep the original request for admin history, but retire its signing link."""
+    original = m.OneToOneField(StaffDocument, on_delete=m.PROTECT, related_name="replaced_by")
+    current = m.OneToOneField(StaffDocument, on_delete=m.PROTECT, related_name="replaces")
+
+
+class PrepaidExpense(m.Model):
+    submission = m.UUIDField(null=True, unique=True, editable=False)
+    purchase = m.OneToOneField(CashEntry, on_delete=m.PROTECT, related_name="prepaid")
+    start = m.DateField()
+    end = m.DateField()
+
+    class Meta:
+        constraints = [
+            m.CheckConstraint(condition=m.Q(end__gte=m.F("start")), name="valid_service_period"),
+        ]
+
+
+class CardPlan(m.Model):
+    purchase = m.OneToOneField(CashEntry, on_delete=m.PROTECT, related_name="card_plan")
+    term = m.PositiveSmallIntegerField()
+    interest = m.DecimalField(max_digits=16, decimal_places=2)
+    fees = m.DecimalField(max_digits=16, decimal_places=2)
+    quoted = m.DecimalField(max_digits=16, decimal_places=2, null=True, blank=True)
+    total = m.DecimalField(max_digits=16, decimal_places=2)
+    first_due = m.DateField(null=True, blank=True)
+    agreement = m.OneToOneField(FinanceFile, null=True, on_delete=m.PROTECT, related_name="agreement_for")
+    confirmed = m.BooleanField(default=False)
+    revision = m.PositiveIntegerField(default=0)
+
+    @property
+    def principal(self):
+        return self.purchase.php
+
+    @property
+    def discrepancy(self):
+        return self.quoted * self.term - self.total if self.quoted else Decimal(0)
+
+
+class CardPaymentDue(m.Model):
+    plan = m.ForeignKey(CardPlan, on_delete=m.PROTECT, related_name="dues")
+    number = m.PositiveSmallIntegerField()
+    due = m.DateField()
+    principal = m.DecimalField(max_digits=16, decimal_places=2)
+    interest = m.DecimalField(max_digits=16, decimal_places=2)
+    fees = m.DecimalField(max_digits=16, decimal_places=2)
+    payment = m.OneToOneField(CashEntry, null=True, on_delete=m.PROTECT, related_name="settles_due")
+
+    @property
+    def settlement(self):
+        if self.payment_id:
+            return self.payment
+        if hasattr(self, "bill_line"):
+            return self.bill_line.statement.transfer
+
+    @property
+    def amount(self):
+        return self.principal + self.interest + self.fees
+
+    class Meta:
+        ordering = ["number"]
+        constraints = [
+            m.UniqueConstraint(fields=["plan", "number"], name="unique_card_payment_number"),
+            m.CheckConstraint(condition=m.Q(principal__gte=0, interest__gte=0, fees__gte=0),
+                              name="nonnegative_card_payment"),
+        ]
+
+
+class CardStatement(m.Model):
+    card = m.ForeignKey(BankAccount, on_delete=m.PROTECT)
+    month = m.CharField(max_length=7)
+    file = m.OneToOneField(FinanceFile, on_delete=m.PROTECT)
+    transfer = m.OneToOneField(CashEntry, null=True, on_delete=m.PROTECT, related_name="card_bill")
+
+    class Meta:
+        constraints = [m.UniqueConstraint(fields=["card","month"], condition=m.Q(transfer__isnull=False),
+                                          name="one_confirmed_card_statement")]
+
+
+class StatementLine(m.Model):
+    statement = m.ForeignKey(CardStatement, on_delete=m.PROTECT)
+    charge = m.OneToOneField(CashEntry, null=True, related_name="bill_line", on_delete=m.PROTECT)
+    due = m.OneToOneField(CardPaymentDue, null=True, related_name="bill_line", on_delete=m.PROTECT)

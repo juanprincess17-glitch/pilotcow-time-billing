@@ -6,7 +6,7 @@ from hashlib import sha256
 from zoneinfo import ZoneInfo
 from django.db import transaction
 from django.views.decorators.cache import never_cache
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth.models import User
 from django.contrib import messages
 from django.utils import timezone
@@ -114,10 +114,42 @@ def issue(r, preview=False, save_only=False):
     return doc
 
 
+def pending_document(r, *, lock=False):
+    docs = payslips.employee_documents(r.user)
+    if lock:
+        docs = docs.select_for_update()
+    if r.GET.get("doc") and r.GET["doc"] != r.POST.get("document"):
+        raise PermissionDenied
+    return get(docs,pk=int(r.POST["document"]),requested=True,signed=None)
+
+
+def signature_image(r, doc, payload):
+    if doc.kind != "NDA" or "nda" not in payload or r.user.is_staff:
+        raise PermissionDenied
+    check(payload["employee"]==name(r.user), "Your name has changed. Contact an admin to review the request.")
+    uploads = r.FILES.getlist("employee_signature")
+    check(len(uploads)==1, "Choose one signature image or select Typed name.")
+    try:
+        return letters.signature_png(uploads[0])
+    except ValidationError as exc:
+        raise ValueError(exc.messages[0]) from exc
+
+
+def preview_employee_signature(r):
+    try:
+        doc = pending_document(r)
+        payload = read(doc)
+        image = signature_image(r,doc,payload)
+        raw = nda.render_pdf(payload["nda"],preview=True,employee_ink=image)
+        return pdf.document(nda.response(raw,"NDA-preview",True),{"render":"3"})
+    except (KeyError, ValueError) as exc:
+        message = str(exc) if isinstance(exc,ValueError) else "Reopen the NDA and try again."
+        return HttpResponse(message,content_type="text/plain",status=400)
+
+
 @transaction.atomic
 def sign(r):
-    doc=get(payslips.employee_documents(r.user).select_for_update(),pk=int(r.POST["document"]),
-            requested=True,signed=None)
+    doc=pending_document(r,lock=True)
     signature=r.POST.get("signature","").strip()
     check(signature==name(r.user) and r.POST.get("accept")=="yes","Type your full displayed name and confirm consent.")
     from django.core.cache import cache
@@ -126,6 +158,11 @@ def sign(r):
     check(cache.incr(key)<=8,"Wait one minute before trying to sign again.")
     check(r.user.check_password(r.POST.get("password","")),"Check your password.")
     payload=read(doc)
+    method=r.POST.get("signature_method","typed")
+    check(method in ("typed","upload"),"Choose a signature method.")
+    check(method=="upload" or "employee_signature" not in r.FILES,
+          "Select Upload signature to use the image.")
+    image=signature_image(r,doc,payload) if method=="upload" else None
     if doc.kind=="Payslip" and payload.get("payslip",{}).get("revision"):
         check(r.POST.get("revision")==str(payload["payslip"]["revision"]),
               "The payslip has changed. Open the current PDF before signing.")
@@ -134,7 +171,9 @@ def sign(r):
                    original=sha256(bytes(doc.encrypted)).hexdigest())
     if doc.kind=="NDA":
         check(payload["employee"]==name(r.user), "Your name has changed. Contact an admin to review the request.")
-        signed_pdf=nda.render_pdf(payload["nda"], signature=signature, stamp=payload["stamp"])
+        signed_pdf=nda.render_pdf(payload["nda"], signature=signature, stamp=payload["stamp"],
+                                  employee_ink=image)
+        payload["signature_method"]=method
         payload["signed_pdf"]=base64.b64encode(signed_pdf).decode()
     doc.encrypted=encode(payload)
     doc.save(update_fields=["signed","encrypted"])
@@ -250,6 +289,9 @@ def screen(r,page,nav,admin_groups):
     query={} if staff else dict(employee=u)
     docs=StaffDocument.objects.all() if staff else payslips.employee_documents(u)
     docs=docs.select_related("employee", "issuer").order_by("-created")
+    if page=="Documents" and "refresh" in r.GET:
+        from . import document_updates
+        return document_updates.review(r,locals())
     if page=="Documents" and "edit_slip" in r.GET:
         from . import payslip_edits
         return payslip_edits.edit(r,locals())
@@ -286,7 +328,7 @@ def screen(r,page,nav,admin_groups):
     if page=="Documents" and not r.GET.get("doc"):
         counts={}
         from django.db.models import Count
-        docs=list(docs.defer("encrypted").annotate(corrections=Count("revisions")).order_by("created","pk"))
+        docs=list(docs.filter(replaced_by__isnull=True).defer("encrypted").annotate(corrections=Count("revisions")).order_by("created","pk"))
         for file in docs:
             key=(file.employee_id,file.month,file.kind)
             counts[key]=counts.get(key,0)+1
@@ -408,6 +450,8 @@ def screen(r,page,nav,admin_groups):
                 else:
                     messages.success(r,"Letter settings saved.")
                 return redirect("/?page=Documents&tab=templates#settings26")
+            elif action=="preview_employee_signature":
+                return preview_employee_signature(r)
             elif action=="sign":
                 sign(r)
                 target+="&doc="+str(int(p["document"]))
@@ -434,6 +478,9 @@ def screen(r,page,nav,admin_groups):
     if r.GET.get("doc","").isdigit() and page=="Documents":
         doc=get(docs,pk=r.GET["doc"])
         payload=read(doc)
+        if staff and doc.kind=="NDA":
+            replacement=getattr(doc,"replaced_by",None)
+            previous_request=getattr(doc,"replaces",None)
         if "revision" in r.GET:
             if not staff or doc.kind!="Payslip" or not r.GET["revision"].isdigit():
                 raise PermissionDenied

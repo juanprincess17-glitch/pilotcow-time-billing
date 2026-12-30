@@ -131,6 +131,7 @@
   <path d="m8 21-4-4 4-4" />
   <path d="M4 17h16" />
 </symbol>
+<symbol id="r26-Prepaids" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h3m3 0h2"/></symbol>
 <symbol id="r26-Renewals" viewBox="0 0 24 24">  <path d="M11 10v4h4" />
   <path d="m11 14 1.535-1.605a5 5 0 0 1 8 1.5" />
   <path d="M16 2v4" />

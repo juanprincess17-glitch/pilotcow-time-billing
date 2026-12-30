@@ -1,0 +1,30 @@
+<section id="schedule">
+<div class="row26"><h2>Repayment schedule · PHP</h2>
+{% if editor %}<a href="{{link}}#schedule">Cancel</a>{% else %}<a class="outline" href="{{link}}&edit=1#schedule">Edit or import statement</a>{% endif %}</div>
+{% if editor %}
+<p>Use the bank’s exact dates and breakdown. Enter zero where no interest or fee applies. Reconciled rows are locked.</p>
+<form method="post" enctype="multipart/form-data" class="entry32" action="{{link}}&edit=1#schedule">{% csrf_token %}<input type="hidden" name="revision" value="{{plan.revision}}">
+<label>CSV · UTF-8 · {{plan.term}} rows<input type="file" name="csv" accept=".csv" required></label>
+<button class="outline" name="action" value="import">Preview import</button></form>
+<p>Header <code>due,principal,interest,fees</code> · Dates YYYY-MM-DD · Use plain decimal amounts.</p>
+<form method="post" action="{{link}}&edit=1#schedule">{% csrf_token %}<input type="hidden" name="revision" value="{{plan.revision}}">
+<div class="scroll26 schedule32"><table><thead><tr><th>#</th><th>Due date</th><th>Principal</th><th>Interest</th><th>Fees</th></tr></thead><tbody>
+{% for old,form in fields %}<tr><td>{{forloop.counter}}{% if old.settlement.pk %} · Paid{% endif %}</td>
+{% for f in form %}<td><label><small>{{f.label}} · {{forloop.parentloop.counter}}</small>{{f}}</label>{{f.errors}}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table></div>
+<p><label><input type="checkbox" name="confirm" required> I checked these amounts and dates against the card statement.</label></p>
+<button name="action" value="schedule">Confirm schedule</button></form>
+{% else %}
+{% if not plan.confirmed %}<p class="hint">Awaiting statement. Estimates stay out of accruals and confirmed budgets. Import or enter the statement to enable reconciliation.</p>
+{% else %}<p>Match each installment to one posted PHP transfer to {{purchase.account.name}}. Only exact, unused transfers appear. <a href="?page=Banks&month={{month}}">Review bank transfers →</a></p>{% endif %}
+<div class="scroll26"><table><thead><tr><th>#</th><th>Due date</th><th class="num26">Principal</th><th class="num26">Interest</th><th class="num26">Fees</th><th class="num26">Total</th><th>Payment</th></tr></thead><tbody>
+{% for d in plan.rows %}<tr><td>{{d.number}}</td><td>{{d.due}}</td><td class="num26">{{d.principal|floatformat:"2g"}}</td><td class="num26">{{d.interest|floatformat:"2g"}}</td><td class="num26">{{d.fees|floatformat:"2g"}}</td><td class="num26"><b>{{d.amount|floatformat:"2g"}}</b></td>
+<td>{% if d.settlement.pk %}<span class="pill green">Paid</span> #{{d.settlement.pk}} · {{d.settlement.day}}
+{% elif not plan.confirmed %}Estimated · unpaid
+{% elif d.matches %}<form method="post" class="match32">{% csrf_token %}<input type="hidden" name="revision" value="{{plan.revision}}"><input type="hidden" name="number" value="{{d.number}}">
+<select name="payment" required aria-label="Transfer for installment {{d.number}}"><option value="">Unpaid · select transfer</option>{% for p in d.matches %}<option value="{{p.pk}}">#{{p.pk}} · {{p.day}} · {{p.account.name}} · {{p.title}}</option>{% endfor %}</select>
+<button name="action" value="match">Reconcile</button></form>
+{% else %}Unpaid · no match{% endif %}</td></tr>
+{% empty %}<tr><td colspan="7">No dates or payments assumed.</td></tr>{% endfor %}</tbody></table></div>
+{% endif %}
+</section>

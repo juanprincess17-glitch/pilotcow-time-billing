@@ -22,9 +22,13 @@ from .models import LeaveRequest, Sheet, StaffDocument
 
 def employee_documents(user):
     """Only the release linked to the employee's paid worksheet is current."""
-    paid = Sheet.objects.filter(owner=user, month=OuterRef("month"), status="Approved",
+    return released_documents().filter(employee=user)
+
+
+def released_documents():
+    paid = Sheet.objects.filter(owner_id=OuterRef("employee_id"), month=OuterRef("month"), status="Approved",
                                 paid_at__isnull=False, payslip_id=OuterRef("pk"))
-    return StaffDocument.objects.filter(employee=user).filter(~Q(kind="Payslip") | Q(historical_paid_on__isnull=False) | Exists(paid))
+    return StaffDocument.objects.filter(replaced_by__isnull=True).filter(~Q(kind="Payslip") | Q(historical_paid_on__isnull=False) | Exists(paid))
 
 
 def payment_date(sheet):

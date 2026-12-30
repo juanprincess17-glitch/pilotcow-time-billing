@@ -9,7 +9,8 @@
 .nda28 input,.nda28 select,.past28 input,.past28 select{max-width:100%;box-sizing:border-box}
 .nda28 form,.past28 form{margin:0}
 </style>
-<h2>Non-disclosure agreements</h2>
+<div class="row26"><h2>Non-disclosure agreements</h2>
+{% if staff and agreements %}<a class="outline" href="?page=Documents&amp;refresh=nda">{% include "ico26.html" with icon="edit" %}Update pending NDAs</a>{% endif %}</div>
 {% if staff %}
 <p class="nda-status">{% if missing_nda %}No NDA on file for {% for person in missing_nda %}{{person.get_full_name|default:person.username}}{% if not forloop.last %}, {% endif %}{% endfor %}.{% else %}All active employees have an agreement or a pending request.{% endif %}</p>
 {% endif %}

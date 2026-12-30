@@ -2,6 +2,7 @@
 import calendar
 import csv
 import os
+import uuid
 from collections import defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
@@ -23,7 +24,7 @@ from .models import (BankAccount, ChartAccount, CashEntry, FinanceChange, Financ
 
 LINKS = [
     ("Finance","Overview","chart"), ("Income","Income","bill"), ("Expenses","Expenses","bill"), ("Ledger","All transactions","cal"),
-    ("Renewals","Subscriptions","cal"), ("Banks","Banks & transfers","Clients"),
+    ("Renewals","Subscriptions","cal"), ("Prepaids","Prepaids & installments","bill"), ("Banks","Banks & transfers","Clients"),
     ("Accounts","Chart of accounts","bill"), ("Reports","Reports","Invoices"),
 ]
 PAGES = {v[0] for v in LINKS}
@@ -162,6 +163,9 @@ class ChartForm(forms.ModelForm):
 class BankForm(forms.ModelForm):
     def clean(self):
         data=super().clean()
+        if self.instance.pk and self.instance.cashentry_set.filter(card_plan__isnull=False).exists():
+            if not data.get("is_credit_card") or data.get("currency") != "PHP":
+                raise forms.ValidationError("Keep this account as a PHP credit card while it has installment history.")
         if (data.get("statement_balance") is None) != (data.get("balance_date") is None):
             raise forms.ValidationError("Provide both a statement balance and its date, or leave both blank.")
         return data
@@ -174,7 +178,7 @@ class BankForm(forms.ModelForm):
 
     class Meta:
         model = BankAccount
-        fields = ["provider","name","currency","last_four","statement_balance","balance_date","archived"]
+        fields = ["provider","name","currency","last_four","is_credit_card","statement_balance","balance_date","archived"]
         widgets = {"balance_date":forms.DateInput(attrs={"type":"date"})}
         labels = {"name":"Account nickname","provider":"Bank or wallet","last_four":"Last four digits only"}
 
@@ -342,6 +346,12 @@ class PaymentForm(forms.ModelForm):
         self.fields["category"]=forms.ChoiceField(choices=[("","Select a category")]+[
             (item.name,f"{item.code} · {item.name}") for item in options])
         self.initial["revision"] = row.revision
+        if row.kind == "Expense" and not row.pk and not row.payroll_id:
+            from .installments import date_input
+            self.fields["submission"] = forms.UUIDField(widget=forms.HiddenInput, initial=uuid.uuid4, required=False)
+            self.fields["prepay"] = forms.BooleanField(label="Prepaid expense", required=False)
+            self.fields["start"] = date_input("Service starts", required=False)
+            self.fields["end"] = date_input("Service ends (inclusive)", required=False)
         self.fields["kind"].disabled=True
         if row.kind!="Expense" or row.payroll_id:
             self.fields.pop("reimbursable")
@@ -374,6 +384,18 @@ class PaymentForm(forms.ModelForm):
     def clean(self):
         d=super().clean()
         row=self.instance
+        from .installments import locked, check_service
+        if locked(row):
+            raise forms.ValidationError("This ledger entry is locked by its purchase schedule.")
+        if d.get("prepay"):
+            if not d.get("submission"):
+                raise forms.ValidationError("Reload the expense form before posting a prepaid purchase.")
+            if not d.get("account"):
+                self.add_error("account", "Choose the payment account.")
+            try:
+                check_service(d.get("start"), d.get("end"), d.get("day"))
+            except ValueError as exc:
+                raise forms.ValidationError(str(exc))
         if d.get("revision")!=row.revision:
             raise forms.ValidationError("Record changed. Reload before editing.")
         day=d.get("day")
@@ -470,7 +492,7 @@ def fmt(value):
     return f"{value:,.2f}" if value is not None else "Pending"
 
 
-def cash_summary(rows):
+def cash_summary(rows, *, basis="posted", book=None):
     income=Decimal(0)
     revenue=defaultdict(Decimal)
     costs=defaultdict(Decimal)
@@ -486,8 +508,17 @@ def cash_summary(rows):
                 revenue[row.category]+=value
                 costs[label]+=value
         elif row.kind=="Expense":
-            costs[row.category]+=row.php
+            if not ((basis == "accrual" and hasattr(row, "prepaid")) or
+                    (basis == "cash" and (hasattr(row, "card_plan") or hasattr(row, "bill_line")))):
+                costs[row.category]+=row.php
+        elif basis == "cash" and (hasattr(row, "settles_due") or hasattr(row, "card_bill")):
+            costs["Card payments"] += row.php
         costs["Bank & transfer fees"]+=row.bank_fee
+    if basis == "accrual":
+        for label, value in book["allocations"].items():
+            costs[label] += value
+        costs["Installment interest"] += book["interest"]
+        costs["Installment fees"] += book["fees"]
     income=sum(revenue.values(),Decimal(0))
     spent=sum(costs.values(),Decimal(0))
     parts=[(k,fmt(v),round(100*v/spent,2)) for k,v in sorted(
@@ -549,7 +580,7 @@ def forms_for(r,kind,pk,first,today):
         form=PlanForm(data,instance=obj)
     else:
         if pk:
-            obj=get(CashEntry,pk=pk,void=False,installment=0)
+            obj=get(CashEntry.objects.select_for_update(),pk=pk,void=False,installment=0)
         else:
             obj=CashEntry(kind=kind,day=min(today,first.replace(day=calendar.monthrange(first.year,first.month)[1])),
                           category="Bank transfer" if kind=="Transfer" else "",fee=0)
@@ -565,6 +596,8 @@ def forms_for(r,kind,pk,first,today):
                               amount=sub.amount,currency=sub.currency,account=sub.account,
                               subscription=sub,renewal=due,day=due)
         form=PaymentForm(data,instance=obj)
+        if "prepay" in form.fields and "prepay" in r.GET:
+            form.initial["prepay"] = True
         if "destination" in form.fields:
             form.fields["destination"].queryset=BankAccount.objects.filter(Q(archived=False)|Q(pk=obj.destination_id))
     form.fields["account"].queryset=BankAccount.objects.filter(Q(archived=False)|Q(pk=obj.account_id))
@@ -693,10 +726,13 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         response["Content-Disposition"]=content_disposition_header(True,doc.name)
         response["X-Content-Type-Options"]="nosniff"
         return response
+    from . import installments
+    base=f"/?page={page}&month={month}"
+    if page == "Prepaids":
+        return installments.workspace(r, locals())
     if page != "Renewals":
         import_paid()
         prepare_chart()
-    base=f"/?page={page}&month={month}"
     if page=="Expenses" and "documents" in q and r.method=="GET":
         from . import expense_docs
         if "preview" in q:
@@ -738,11 +774,15 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
             attach(r,month,account=account)
         elif action=="remove":
             doc=get(FinanceFile,pk=r.POST["document"])
+            if hasattr(doc, "cardstatement") or hasattr(doc, "agreement_for") or (doc.entry_id and installments.locked(doc.entry)):
+                raise ValueError("Schedule documents are protected.")
             audit(u,"Removed file "+doc.name)
             doc.delete()
             return redirect(r.get_full_path())
         elif action=="void":
-            obj=get(CashEntry,pk=r.POST["entry"],void=False,invoice=None,payroll=None)
+            obj=get(CashEntry.objects.select_for_update(),pk=r.POST["entry"],void=False,invoice=None,payroll=None)
+            if installments.locked(obj):
+                raise ValueError("Cannot void a purchase or payment linked to a schedule.")
             obj.void=True
             obj.save(update_fields=["void"])
             audit(u,f"Voided #{obj.pk} {obj.title}")
@@ -752,8 +792,18 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     if kind:
         form=forms_for(r,kind,pk,first,today)
         obj=form.instance
+        if isinstance(obj, CashEntry) and installments.locked(obj) and r.method == "GET":
+            if hasattr(obj,"card_bill"):
+                return redirect(f"/?page=Prepaids&statement={obj.card_bill.pk}&month={obj.card_bill.month}")
+            source = obj.settles_due.plan.purchase_id if hasattr(obj, "settles_due") else obj.pk
+            return redirect(f"/?page=Prepaids&month={month}&purchase={source}")
         if r.method=="POST" and form.is_valid():
             if isinstance(obj,CashEntry):
+                if form.cleaned_data.get("prepay"):
+                    previous = installments.PrepaidExpense.objects.filter(submission=form.cleaned_data["submission"]).first()
+                    if previous:
+                        messages.info(r, "This expense was already posted.")
+                        return redirect(f"/?page=Prepaids&month={month}&purchase={previous.purchase_id}")
                 if obj.subscription_id and not obj.pk and (
                         obj.subscription_id, obj.day.replace(day=1)) in paid_cycles(obj.subscription_id):
                     form.add_error(None, "This billing cycle already has a recorded payment.")
@@ -770,6 +820,10 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
                 if obj.invoice_id:
                     Invoice.objects.filter(pk=obj.invoice_id).update(bank_fee_php=obj.fee,bank_fee_rate=form.cleaned_data.get("fee_rate"))
                 attach(r,month,entry=obj)
+                if form.cleaned_data.get("prepay"):
+                    installments.add_prepaid(u, obj, form.cleaned_data["start"], form.cleaned_data["end"],
+                                             submission=form.cleaned_data["submission"])
+                    base=f"/?page=Prepaids&month={month}&purchase={obj.pk}"
             audit(u,f"{'Edited' if pk else 'Added'} {kind} #{obj.pk} · {getattr(obj,'title',obj)} · {', '.join(form.changed_data)}")
             if isinstance(obj, ChartAccount):
                 messages.success(r,f"Account saved with code {obj.code}.")
@@ -803,7 +857,7 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         return render(r,"business.html",locals())
     periods=int(q.get("range","6")) if q.get("range") in ("3","6","12") else 6
     start=month_shift(first,1-periods)
-    ledger=CashEntry.objects.filter(void=False).select_related("account","destination","invoice","payroll").prefetch_related(Prefetch("financefile_set",queryset=FinanceFile.objects.defer("encrypted"))).order_by("-day","-pk")
+    ledger=CashEntry.objects.filter(void=False).select_related("account","destination","invoice","payroll","prepaid","card_plan","settles_due__plan","card_bill","bill_line").prefetch_related(Prefetch("financefile_set",queryset=FinanceFile.objects.defer("encrypted"))).order_by("-day","-pk")
     months=defaultdict(list)
     for item in ledger.filter(day__gte=start,day__lt=nxt):
         months[item.day.replace(day=1)].append(item)
@@ -811,6 +865,11 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     if "csv" in q:
         return download_csv(rows,month)
     summary=cash_summary(rows)
+    if page in ("Finance","Reports","Expenses"):
+        book=installments.month_book(first,nxt,today)
+        cash=cash_summary(rows,basis="cash")
+        if page=="Reports":
+            accrual=cash_summary(rows,basis="accrual",book=book)
     if page in ("Reports","Expenses"):
         vat_month=vat_summary(rows)
         quarter=(first.month-1)//3+1
@@ -835,7 +894,8 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     charts=[]
     for n in range(periods):
         day=month_shift(start,n)
-        charts.append(dict(label=day.strftime("%b"),month=day.strftime("%Y-%m"),**cash_summary(months[day])))
+        charts.append(dict(label=day.strftime("%b"),month=day.strftime("%Y-%m"),
+                           cash=cash_summary(months[day],basis="cash"), **cash_summary(months[day])))
     peak=max([max(c["income"],c["spent"]) for c in charts]+[1])
     for c in charts:
         c.update(ih=round(c["income"]*170/peak),eh=round(c["spent"]*170/peak))

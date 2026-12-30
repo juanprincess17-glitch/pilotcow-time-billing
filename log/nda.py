@@ -51,7 +51,7 @@ def agreement(person, address, effective, config):
     intro = (f'This Non-Disclosure Agreement (the "Agreement") is entered into between {config.company} '
              f'("Pilot Cow"), having its principal place of business at {config.location}, '
              f'and {person} ("Contractor"), having an address at {address}, on the Effective Date ({effective}).')
-    return dict(employee=person, company=config.company, intro=intro, terms=TERMS, effective=effective,
+    return dict(employee=person, address=address, company=config.company, intro=intro, terms=TERMS, effective=effective,
                 closing="IN WITNESS WHEREOF, the parties hereto have executed this Agreement as of the Effective Date.")
 
 
@@ -76,7 +76,7 @@ def add_company_signature(data, actor, config):
     }
 
 
-def render_pdf(data, *, preview=False, signature="", stamp=""):
+def render_pdf(data, *, preview=False, signature="", stamp="", employee_ink=None):
     buf = BytesIO()
     c = Canvas(buf, pagesize=(612,792))
     c.setTitle("Non-Disclosure Agreement")
@@ -155,13 +155,21 @@ def render_pdf(data, *, preview=False, signature="", stamp=""):
             else:
                 label(48,151,"Authorized signature",10,muted)
                 label(48,117,"Date  ______________________",9,muted)
-            label(315,151,signature or data["employee"],12,purple,True,245)
+            if employee_ink:
+                c.drawImage(ImageReader(BytesIO(employee_ink)),315,141,222,34,
+                            mask="auto",preserveAspectRatio=True,anchor="w")
+                label(315,120,signature or data["employee"],10,purple,True,245)
+            else:
+                label(315,151,signature or data["employee"],12,purple,True,245)
             c.line(48,138,285,138)
             c.line(315,138,564,138)
-            if signature:
+            if preview and employee_ink:
+                label(315,105,"Preview only · Awaiting your confirmation",9,muted,False,248)
+            elif signature:
                 when=datetime.fromisoformat(stamp).astimezone(letters.MANILA)
-                label(315,117,"Signed electronically with password confirmation",8,muted,False,248)
-                label(315,102,when.strftime("%d %B %Y, %I:%M %p Philippine time"),9,muted,False,248)
+                y = 105 if employee_ink else 117
+                label(315,y,"Signed electronically with password confirmation",8,muted,False,248)
+                label(315,y-15,when.strftime("%d %B %Y, %I:%M %p Philippine time"),9,muted,False,248)
             else:
                 label(315,117,"Signature and date",9,muted)
         rule(52)
@@ -199,7 +207,7 @@ def existing_pdf(employee, actor, raw, recorded):
 
 @transaction.atomic
 def prepare(r):
-    from .people25 import encode, name
+    from .people25 import name
     if not r.user.is_staff:
         raise PermissionDenied
     p=r.POST
@@ -221,11 +229,16 @@ def prepare(r):
         return response(render_pdf(details,preview=True),"PilotCow-NDA-preview",True)
     if not p.get("verified"):
         raise ValueError("Review the terms and confirm the employee before requesting a signature.")
-    if StaffDocument.objects.filter(employee=employee,kind="NDA",requested=True,signed=None).exists():
+    if StaffDocument.objects.filter(employee=employee,kind="NDA",requested=True,signed=None,replaced_by__isnull=True).exists():
         raise ValueError("A signature request is already pending for this employee.")
+    return create_request(employee, r.user, effective.strftime("%Y-%m"), details)
+
+
+def create_request(employee, actor, month, details):
+    from .people25 import encode, name
     raw=render_pdf(details)
     body=[details["intro"]]+[f"{i}. {title}\n{content}" for i,(title,content) in enumerate(details["terms"],1)]+[details["closing"]]
-    return StaffDocument.objects.create(employee=employee,issuer=r.user,kind="NDA",
-        title="Non-disclosure agreement",month=effective.strftime("%Y-%m"),requested=True,
-        encrypted=encode(dict(employee=person,issued_by=name(r.user),body="\n\n".join(body),
+    return StaffDocument.objects.create(employee=employee,issuer=actor,kind="NDA",
+        title="Non-disclosure agreement",month=month,requested=True,
+        encrypted=encode(dict(employee=details["employee"],issued_by=name(actor),body="\n\n".join(body),
             nda=details,nda_pdf=base64.b64encode(raw).decode())) )

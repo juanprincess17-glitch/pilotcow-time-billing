@@ -50,7 +50,8 @@
 </section>
 {% endif %}
 <section data-list26="12">
-  <h2>Monthly payslips</h2>
+  <div class="row26"><h2>Monthly payslips</h2>
+  {% if staff and slips %}<a class="outline" href="?page=Documents&amp;refresh=payslips">{% include "ico26.html" with icon="edit" %}Update past payslips</a>{% endif %}</div>
   {% if slips %}
   <div class="tools26">
     {% if staff %}<input type="search" data-search26 placeholder="Search employee" aria-label="Search employee">{% endif %}

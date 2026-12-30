@@ -1,0 +1,97 @@
+<style>
+#signNda31 .method31{min-width:0;margin:20px 0 16px;padding:16px;border:1px solid #e3dcee;border-radius:14px;background:#faf8fd}
+#signNda31 legend{padding:0 6px;font-weight:700}
+#signNda31 .choices31{display:flex;gap:10px;flex-wrap:wrap}
+#signNda31 .choices31 label{display:flex;align-items:center;gap:8px;cursor:pointer;margin:0;padding:12px;border:1px solid #dddfea;border-radius:10px;background:white}
+#signNda31 .choices31 label:has(:checked){background:#f2e9fc;color:#542374;border-color:#946bb3}
+#signNda31 .choices31 input{margin:0;flex:0 0 17px;width:17px;min-width:0;height:17px;min-height:0;padding:0;accent-color:#612780}
+#signNda31 .upload31 input{display:block;width:100%;max-width:100%;height:auto;box-sizing:border-box;margin:8px 0;padding:8px;background:white}
+#signNda31 input::file-selector-button{border:0;border-radius:7px;background:#eee4fa;color:#512476;padding:9px 12px;cursor:pointer;font-weight:600}
+#signNda31 small{display:block;line-height:1.5}
+#signNda31 .notice31{margin:10px 0;color:#535d77}
+#signNda31 .notice31.invalid31{color:#a41447}
+#signNda31 img{display:block;margin:auto;width:100%;max-width:720px;border-radius:6px;border:1px solid #e0dcea}
+#signNda31 [hidden]{display:none}
+@media(max-width:540px){#signNda31 .choices31 label{flex:1 1 100%}#signNda31 .method31{padding:12px}}
+</style>
+<fieldset class="method31">
+<legend>Your NDA signature</legend>
+<div class="choices31">
+<label><input type="radio" name="signature_method" value="typed" {% if p.signature_method != "upload" %}checked{% endif %}> {% include "ico26.html" with icon="edit" %} Typed name</label>
+<label><input type="radio" name="signature_method" value="upload" {% if p.signature_method == "upload" %}checked{% endif %}> {% include "ico26.html" with icon="upload" %} Upload signature</label>
+</div>
+<div class="upload31">
+<label>Image of your own signature<input type="file" name="employee_signature" accept=".png,.jpg,.jpeg,.webp,.psd" aria-describedby="inkHelp31"></label>
+<small id="inkHelp31">PNG, JPEG, WebP or PSD · up to 8 MB and 16 megapixels. Use dark ink on a white or transparent background.</small>
+<small>The image will appear above your printed name on page 3 of this NDA only.</small>
+<p class="row26"><button type="button" class="outline" id="previewInk31" hidden>{% include "ico26.html" with icon="eye" %}Preview page 3</button></p>
+<div class="notice31" role="status">{% if error and p.signature_method == "upload" %}Select your file again before signing.{% endif %}</div>
+<img hidden alt="Preview of page 3 with your signature in the contractor field">
+</div>
+</fieldset>
+<script>
+(()=>{
+ const form=document.getElementById('signNda31');
+ const box=form.querySelector('.upload31'), file=form.elements.employee_signature;
+ const preview=box.querySelector('button'), picture=box.querySelector('img'), status=box.querySelector('[role=status]');
+ let url, active;
+ function reset(){
+  active?.abort();
+  if(url) URL.revokeObjectURL(url);
+  url=null;picture.hidden=true;picture.removeAttribute('src');
+  preview.disabled=!file.files.length;
+  status.textContent='';status.classList.remove('invalid31');
+ }
+ function mode(){
+  const upload=form.elements.signature_method.value==='upload';
+  if(!upload){file.value='';file.setCustomValidity('');}
+  box.hidden=file.disabled=!upload;
+  file.required=upload;
+  preview.hidden=false;preview.disabled=!file.files.length;
+ }
+ form.querySelectorAll('[name=signature_method]').forEach(el=>el.onchange=()=>{reset();mode();});
+ mode();
+ file.onchange=()=>{
+  reset();
+  file.setCustomValidity('');
+  if(file.files[0]?.size>8388608){
+   status.classList.add('invalid31');
+   status.textContent='Choose a file that is 8 MB or smaller.';
+   preview.disabled=true;
+   file.setCustomValidity(status.textContent);
+  }
+ };
+ preview.onclick=async()=>{
+  if(!file.files.length) return;
+  reset();
+  const controller=new AbortController();
+  active=controller;
+  const body=new FormData();
+  for(const key of ['csrfmiddlewaretoken','document']) body.set(key,form.elements[key].value);
+  body.set('action','preview_employee_signature');
+  body.set('employee_signature',file.files[0]);
+  preview.disabled=true;
+  status.textContent='Preparing page 3…';
+  try {
+   const res=await fetch(location.href,{method:'POST',body,signal:controller.signal,cache:'no-store'});
+   if(res.status===400 && res.headers.get('Content-Type')?.startsWith('text/plain')){
+    const reason=await res.text();
+    if(!controller.signal.aborted)file.setCustomValidity(reason);
+    throw new Error(reason);
+   }
+   if(!res.ok||!res.headers.get('Content-Type')?.startsWith('image/png'))throw new Error('Reopen your NDA to check that it is still awaiting your signature.');
+   const image=await res.blob();
+   if(controller.signal.aborted)return;
+   url=URL.createObjectURL(image);
+   picture.src=url;picture.hidden=false;
+   status.textContent='Page 3 preview · You haven’t signed yet.';
+  }catch(e){
+   if(controller.signal.aborted)return;
+   status.classList.add('invalid31');
+   status.textContent=e instanceof TypeError?'Preview unavailable. Check your connection and try again.':e.message;
+  }finally{
+   if(!controller.signal.aborted)preview.disabled=false;
+  }
+ };
+})();
+</script>
