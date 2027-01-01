@@ -929,10 +929,6 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         wallet_received = sum((e.php for e in month_credits if e.php is not None),Decimal(0))
         lifetime_received = sum((e.php for e in credits if e.php is not None),Decimal(0))
         pending_credits = [e for e in credits if e.php is None]
-        latest_credits = {}
-        for credit in credits:
-            latest_credits.setdefault(credit.account_id,credit)
-        latest_credits = list(latest_credits.values())
     missed=ledger.filter(php=None)
     if q.get("pending"):
         rows=list(missed)

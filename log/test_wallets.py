@@ -100,6 +100,10 @@ class WalletTests(TestCase):
             self.assertEqual(response.context["wallet_received"],4800)
             self.assertContains(response,"USD 80.00")
             later=self.client.get(f"/?page={page}&month={following}")
+            for view in (response, later):
+                tile = view.content.decode().split("<section>Income received",1)[1].split("</section>",1)[0]
+                self.assertNotIn("wallet",tile.lower())
+                self.assertContains(view,"Net wallet credits")
             self.assertEqual(later.context["summary"]["income"],0)
             self.assertEqual(later.context["wallet_received"],0)
             self.assertEqual(later.context["lifetime_received"],4800)

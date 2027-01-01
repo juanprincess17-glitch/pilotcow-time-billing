@@ -148,16 +148,11 @@
 <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2"/></svg>
 Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}₱{{peso.due|floatformat:"2g"}}{% endif %}</b>
 <small>{% if q.scope == "month" %}{{first|date:"M Y"}}{% else %}All months{% endif %}{% if peso.missing %} · Incomplete{% elif rate_notes %} · Estimated{% endif %}</small></button></section>
-<section>Income received<b>₱{{summary.income|floatformat:"2g"}}</b><small>{{first|date:"M Y"}} · Before platform fees</small>
-{% if month_credits %}<div class="line"><strong>Wallet credits this month</strong><br>₱{{wallet_received|floatformat:"2g"}} after platform fees<small>Already included in gross income</small></div>{% endif %}
-{% if credits %}<div class="line"><strong>Wallet income · all months</strong><br>₱{{lifetime_received|floatformat:"2g"}} net
-{% for e in latest_credits %}<small style="display:block;margin-top:8px">Latest · {{e.account.name}}<br>
-<a href="?page=Income&month={{e.day|date:'Y-m'}}">{{e.day|date:"M j, Y"}} · {{e.currency}} {{e.wallet_units|floatformat:"2g"}} →</a></small>{% endfor %}
-{% if pending_credits %}<small>{{pending_credits|length}} awaiting conversion</small>{% endif %}
-</div>{% endif %}</section>
+<section>Income received<b>₱{{summary.income|floatformat:"2g"}}</b><small>{{first|date:"M Y"}} · Before platform fees</small></section>
 {% if page != "Income" %}<section>Cash paid<b>₱{{cash.spent|floatformat:"2g"}}</b><small>Includes payroll and fees</small></section>
 <section class="hero">Net cash flow<b>₱{{cash.net|floatformat:"2g"}}</b><small>{{first|date:"F Y"}} · Includes reconciled card payments</small></section>{% endif %}</div>
 {% if credits %}<section><details><summary>Income received in wallets · {{credits|length}} credits across all months</summary>
+<p>Net wallet credits · {{first|date:"M Y"}} ₱{{wallet_received|floatformat:"2g"}} · All months ₱{{lifetime_received|floatformat:"2g"}}{% if pending_credits %} · {{pending_credits|length}} awaiting conversion{% endif %}</p>
 <p>Gross income includes platform fees. The wallet receives the net amount. Opening balances and withdrawals are excluded.</p>
 <div class="scroll26"><table><thead><tr><th>Credit date</th><th>Wallet</th><th>Invoice / entry</th><th>Gross</th><th>Fees</th><th>Net credit</th><th>Net PHP</th></tr></thead><tbody>
 {% for e in credits %}<tr><td><a href="?page=Income&month={{e.day|date:'Y-m'}}">{{e.day}}</a></td><td>{{e.account.name}}</td>
