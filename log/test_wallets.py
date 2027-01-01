@@ -90,3 +90,19 @@ class WalletTests(TestCase):
         self.assertEqual(self.client.post(f"/?page=Ledger&receipt={self.inv.pk}",data).status_code,302)
         self.assertEqual(CashEntry.objects.get().php,4640)
         self.assertEqual(balances(self.day)[0].units_held,111)
+
+    def test_wallet_income_visible_across_months_without_reposting(self):
+        self.credit()
+        following=(self.day.replace(day=1)+timedelta(days=32)).strftime("%Y-%m")
+        for page in ("Finance","Income"):
+            response=self.client.get(f"/?page={page}&month={self.month}")
+            self.assertEqual(response.context["summary"]["income"],6000)
+            self.assertEqual(response.context["wallet_received"],4800)
+            self.assertContains(response,"USD 80.00")
+            later=self.client.get(f"/?page={page}&month={following}")
+            self.assertEqual(later.context["summary"]["income"],0)
+            self.assertEqual(later.context["wallet_received"],0)
+            self.assertEqual(later.context["lifetime_received"],4800)
+            self.assertContains(later,"PC-2026-10001")
+            self.assertContains(later,"USD 80.00")
+        self.assertEqual(CashEntry.objects.count(),1)

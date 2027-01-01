@@ -921,6 +921,18 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         vat_quarter=vat_summary(quarter_rows)
         if "vatcsv" in q:
             return download_csv(vat_quarter["entries"],f"{first.year}-Q{quarter}-VAT")
+    if page in ("Finance","Income"):
+        # A dated snapshot controls holdings only. It must never suppress earnings.
+        credits = list(ledger.filter(kind="Income",account__wallet=True,day__lte=today)
+                       .prefetch_related(None))
+        month_credits = [e for e in credits if first <= e.day < nxt]
+        wallet_received = sum((e.php for e in month_credits if e.php is not None),Decimal(0))
+        lifetime_received = sum((e.php for e in credits if e.php is not None),Decimal(0))
+        pending_credits = [e for e in credits if e.php is None]
+        latest_credits = {}
+        for credit in credits:
+            latest_credits.setdefault(credit.account_id,credit)
+        latest_credits = list(latest_credits.values())
     missed=ledger.filter(php=None)
     if q.get("pending"):
         rows=list(missed)
