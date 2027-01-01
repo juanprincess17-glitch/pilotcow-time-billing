@@ -18,6 +18,7 @@ from django.shortcuts import get_object_or_404 as get, redirect, render
 from django.utils import timezone
 
 from .activity import MANILA
+from . import wallets
 from .finance import cipher, payroll
 from .models import (BankAccount, ChartAccount, CashEntry, FinanceChange, FinanceFile, Invoice,
                      Sheet, Subscription, money)
@@ -163,6 +164,18 @@ class ChartForm(forms.ModelForm):
 class BankForm(forms.ModelForm):
     def clean(self):
         data=super().clean()
+        if data.get("wallet"):
+            if data.get("currency")=="PHP" or data.get("is_credit_card"):
+                raise forms.ValidationError("Use a non-PHP wallet separate from credit cards.")
+            if data.get("balance_date") and data["balance_date"]>localday():
+                raise forms.ValidationError("Use a balance through today or earlier.")
+            if self.instance.pk and self.instance.cashentry_set.filter(void=False).exclude(currency=data.get("currency")).exists():
+                raise forms.ValidationError("Existing entries use another currency. Use a separate wallet.")
+        if self.instance.pk and self.instance.wallet and self.instance.cashentry_set.exists():
+            if not data.get("wallet") or data.get("currency")!=self.instance.currency:
+                raise forms.ValidationError("Keep the wallet type and currency for its transaction history.")
+            if self.instance.balance_date and (not data.get("balance_date") or data["balance_date"]<self.instance.balance_date):
+                raise forms.ValidationError("Keep or advance the wallet snapshot date.")
         if self.instance.pk and self.instance.cashentry_set.filter(card_plan__isnull=False).exists():
             if not data.get("is_credit_card") or data.get("currency") != "PHP":
                 raise forms.ValidationError("Keep this account as a PHP credit card while it has installment history.")
@@ -178,7 +191,7 @@ class BankForm(forms.ModelForm):
 
     class Meta:
         model = BankAccount
-        fields = ["provider","name","currency","last_four","is_credit_card","statement_balance","balance_date","archived"]
+        fields = ["provider","name","currency","last_four","is_credit_card","wallet","statement_balance","balance_date","archived"]
         widgets = {"balance_date":forms.DateInput(attrs={"type":"date"})}
         labels = {"name":"Account nickname","provider":"Bank or wallet","last_four":"Last four digits only"}
 
@@ -274,6 +287,7 @@ class PayoutForm(forms.Form):
                 Q(archived=False)|Q(pk=entry.account_id)),required=False,initial=entry.account_id)
 
             if invoice.currency!="PHP":
+                wallets.fields(self,entry,invoice)
                 self.fields["php"]=forms.DecimalField(label="Actual PHP received after deductions, before bank fee",
                     min_value=0,decimal_places=2,max_digits=16,initial=entry.php,required=False)
 
@@ -303,6 +317,8 @@ class PayoutForm(forms.Form):
         bank=converted_fee(self,d,self.invoice)
         if self.total+bank>=self.gross:
             raise forms.ValidationError("Deductions must leave a positive payout.")
+        if self.entry:
+            wallets.value(self,d,self.entry.day,self.invoice.currency,self.gross-self.total,self.invoice,row=self.entry)
         if d.get("php")==0:
             self.add_error("php","Enter a positive payout or leave blank until confirmed.")
         return d
@@ -315,6 +331,8 @@ class PayoutForm(forms.Form):
         inv.bank_fee_php=self.cleaned_data["fee"]
         inv.save(update_fields=["deductions","revision","bank_fee_php","bank_fee_rate"])
         if row:
+            row.wallet_rate=self.cleaned_data.get("wallet_rate")
+            row.in_snapshot=self.cleaned_data.get("in_snapshot",False)
             row.commission=self.total
             row.php=inv.gross_total-inv.payout_fees if inv.currency=="PHP" else self.cleaned_data["php"]
             row.account=self.cleaned_data["account"]
@@ -346,6 +364,8 @@ class PaymentForm(forms.ModelForm):
         self.fields["category"]=forms.ChoiceField(choices=[("","Select a category")]+[
             (item.name,f"{item.code} · {item.name}") for item in options])
         self.initial["revision"] = row.revision
+        if not row.payroll_id:
+            wallets.fields(self,row,row.invoice)
         if row.kind == "Expense" and not row.pk and not row.payroll_id:
             from .installments import date_input
             self.fields["submission"] = forms.UUIDField(widget=forms.HiddenInput, initial=uuid.uuid4, required=False)
@@ -448,6 +468,12 @@ class PaymentForm(forms.ModelForm):
                 self.add_error("destination","Choose a PHP destination for this withdrawal.")
         elif d.get("currency")=="PHP":
             d["php"]=money(amount-row.commission,"PHP")
+        if not self.errors:
+            wallets.value(self,d,day,d.get("currency"),amount-row.commission,row.invoice,row.kind=="Transfer",row)
+            row.wallet_rate=d.get("wallet_rate")
+            row.in_snapshot=d.get("in_snapshot",False)
+            if row.wallet_rate and row.vat_amount:
+                row.vat_php=money(row.vat_amount*row.wallet_rate,"PHP")
         if d.get("php") is None or d["php"]<0 or (not d["php"] and amount!=row.commission):
             self.add_error("php","Enter the posted peso value.")
         if row.pk and row.subscription_id:
@@ -455,6 +481,8 @@ class PaymentForm(forms.ModelForm):
             # booked charge. A missing PHP conversion can still be supplied.
             for field in ("currency", "amount", "fee", "php"):
                 original = getattr(row, field)
+                if field=="php" and row.wallet_rate and d.get("account")==row.account:
+                    continue
                 if original is not None and field in d and d[field] != original:
                     self.add_error(field, "The posted subscription payment cannot be changed.")
         return d
@@ -494,6 +522,7 @@ def fmt(value):
 
 def cash_summary(rows, *, basis="posted", book=None):
     income=Decimal(0)
+    exchange=Decimal(0)
     revenue=defaultdict(Decimal)
     costs=defaultdict(Decimal)
     missing=0
@@ -513,6 +542,7 @@ def cash_summary(rows, *, basis="posted", book=None):
                 costs[row.category]+=row.php
         elif basis == "cash" and (hasattr(row, "settles_due") or hasattr(row, "card_bill") or hasattr(row,"remittance")):
             costs["Card payments"] += row.php
+        exchange+=row.wallet_fx
         costs["Bank & transfer fees"]+=row.bank_fee
     if basis == "accrual":
         for label, value in book["adjustments"].items():
@@ -525,7 +555,7 @@ def cash_summary(rows, *, basis="posted", book=None):
     spent=sum(costs.values(),Decimal(0))
     parts=[(k,fmt(v),round(100*v/spent,2) if spent else 0) for k,v in sorted(
         costs.items(),key=lambda pair:-pair[1]) if v]
-    return dict(income=income,spent=spent,net=income-spent,revenue=sorted(revenue.items()),parts=parts,missing=missing)
+    return dict(income=income,spent=spent,net=income-spent+exchange,exchange=exchange,revenue=sorted(revenue.items()),parts=parts,missing=missing)
 
 
 def vat_summary(entries):
@@ -543,7 +573,7 @@ def download_csv(rows,month):
     response.write("\ufeff")
     writer=csv.writer(response)
     writer.writerow(["Date","Type","Description","Category","Account","Currency","Amount",
-                     "PHP amount","Bank fee PHP","Platform fee PHP","Withdrawal fee PHP","Other deductions PHP","Net impact PHP",
+                     "PHP amount","Bank fee PHP","Platform fee PHP","Withdrawal fee PHP","Other deductions PHP","Net impact PHP","Wallet accounting rate","PHP transfer deposit","Realized FX gain or loss",
                      "Supplier TIN","Supplier invoice number","VAT treatment","VAT in original currency",
                      "VAT paid PHP","Marked claimable PHP"])
     def safe(value):
@@ -551,7 +581,7 @@ def download_csv(rows,month):
         return "'"+text if text.lstrip().startswith(("=","+","-","@")) else text
     for e in rows:
         writer.writerow([e.day,e.kind,safe(e.title),safe(e.category),safe(e.account),e.currency,
-                         e.amount,e.php,e.bank_fee,*(e.fee_parts.get(label,0) if e.php is not None else "" for label in ("Platform fees","Withdrawal fees","Other deductions")),e.impact,
+                         e.amount,e.php,e.bank_fee,*(e.fee_parts.get(label,0) if e.php is not None else "" for label in ("Platform fees","Withdrawal fees","Other deductions")),e.impact,e.wallet_rate,e.php if e.kind=="Transfer" else "",e.wallet_fx,
                          safe(e.supplier_tin),safe(e.invoice_ref),e.get_vat_mode_display() if e.kind=="Expense" else "",
                          e.vat_amount,e.vat_php,e.vat_php if e.vat_claimable else 0])
     return response
@@ -872,6 +902,8 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
     if "csv" in q:
         return download_csv(rows,month)
     summary=cash_summary(rows)
+    wallet_balances=wallets.balances(today) if page in ("Finance","Income","Expenses","Banks","Reports") else []
+    wallet_moves=[e for e in rows if e.wallet_rate]
     if page in ("Finance","Reports","Expenses"):
         book=installments.month_book(first,nxt,today)
         cash=cash_summary(rows,basis="cash")

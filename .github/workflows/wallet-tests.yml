@@ -1,0 +1,21 @@
+name: Wallet reconciliation tests
+on:
+  push:
+    branches: [finance/wallet-accounting]
+permissions:
+  contents: read
+jobs:
+  django:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python manage.py makemigrations --check --dry-run
+      - run: python manage.py test log.test_wallets -v 2
+      - run: python manage.py test

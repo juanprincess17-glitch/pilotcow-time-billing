@@ -393,6 +393,7 @@ class WorksheetRequest(m.Model):
 
 
 class BankAccount(m.Model):
+    wallet = m.BooleanField(default=False, verbose_name="Foreign currency wallet")
     is_credit_card = m.BooleanField(default=False, verbose_name="Credit card")
     statement_balance = m.DecimalField(max_digits=16,decimal_places=2,null=True,blank=True)
     balance_date = m.DateField(null=True,blank=True)
@@ -423,6 +424,23 @@ class Subscription(m.Model):
 
 
 class CashEntry(m.Model):
+    wallet_rate = m.DecimalField(max_digits=20, decimal_places=8, null=True, blank=True)
+    in_snapshot = m.BooleanField(default=False)
+
+    @property
+    def wallet_units(self):
+        return self.amount-self.commission if self.kind=="Income" else self.amount
+
+    @property
+    def wallet_value(self):
+        return money(self.wallet_units*self.wallet_rate,"PHP") if self.wallet_rate else None
+
+    @property
+    def wallet_fx(self):
+        if self.kind == "Transfer" and self.wallet_rate and self.php is not None:
+            return self.php - money(self.amount*self.wallet_rate,"PHP") + money(self.commission*self.wallet_rate,"PHP")
+        return Decimal(0)
+
     reimbursable = m.BooleanField(default=False)
     vat_mode = m.CharField(max_length=10, blank=True, choices=[
         ("","Not recorded"),("none","No VAT"),("included","VAT inclusive"),
@@ -472,6 +490,8 @@ class CashEntry(m.Model):
 
     @property
     def rate(self):
+        if self.wallet_rate:
+            return self.wallet_rate
         if self.php is None or self.amount <= self.commission:
             return None
         return self.php/(self.amount-self.commission)

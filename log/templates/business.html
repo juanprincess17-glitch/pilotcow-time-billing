@@ -59,17 +59,17 @@
 {% elif obj.payroll %}<a href="?page=Review&month={{obj.payroll.month}}&person={{obj.payroll.owner_id}}">View paid worksheet →</a><small>Bank fees are separate from employee pay.</small>
 {% elif kind == "Transfer" %}<div class="hint">Use for transfers to your own PHP account. Enter the total sent, amount received and fee. Only fees count toward expenses.</div>
 {% elif kind == "account" %}{% if not obj.pk %}<div class="hint">Choose an account type and enter a name. PilotCow assigns the next available code when you save.</div>{% endif %}<small>{% if obj.automatic %}Automatic entries use this account. You can change its code.{% else %}Income, expense and transfer accounts appear in matching category lists. Renaming updates historical labels. Archiving keeps past transactions.{% endif %}</small>
-{% elif kind == "bank" %}<small>Use a nickname and the last four digits only. Never enter a password or PIN.</small>
+{% elif kind == "bank" %}<small>For a wallet, enter an opening or statement balance in its native currency and the last day included. Only later activity changes that balance. Use the day before the first transaction for an opening balance. Never enter a password or PIN.</small>
 {% elif kind == "plan" %}<small>{% if pk %}Changing the next due date reschedules future renewals. Past expenses stay unchanged.{% else %}Set the first renewal and billing cycle. Payments are recorded separately.{% endif %}</small>
 {% elif obj.subscription_id %}<div class="hint">{{obj.subscription.vendor}} · Billing cycle {% if obj.pk %}{{obj.day|date:"F Y"}}{% else %}{{obj.renewal|date:"F Y"}} · Due {{obj.renewal|date:"M j, Y"}}. Use a payment date in this billing month.{% endif %}</div>
 {% else %}<small>For paid invoices and worksheets, edit the automatic entry instead of entering it twice.</small>{% endif %}
 <form method="post" enctype="multipart/form-data" id="cashForm">{% csrf_token %}{{form.non_field_errors}}
 {% for f in form.hidden_fields %}{{f}}{% endfor %}
-<div class="formgrid">{% for f in form.visible_fields %}{% if f.name == "prepay" %}<div style="grid-column:1/-1"><h3>Service period</h3><small>For prepaid expenses, select the checkbox and both dates. To convert a saved card charge, <a href="?page=Prepaids&month={{month}}">open the existing purchase</a>.</small></div>{% endif %}{% if f.name == "vat_mode" %}<div style="grid-column:1/-1"><h3>Invoice VAT</h3><small>Choose VAT inclusive if the amount already includes VAT. Choose VAT exclusive only when entering the price before VAT. Automatic rate 12%. Enter the invoice’s exact VAT to override it.</small></div>{% endif %}<div>{{f.label_tag}}{{f}}{{f.errors}}{% if f.name == "category" and not f.field.disabled %}<small><a href="?page=Accounts" target="_blank" rel="noopener">Manage categories ↗</a></small>{% endif %}</div>{% endfor %}</div>
+<div class="formgrid">{% for f in form.visible_fields %}{% if f.name == "prepay" %}<div style="grid-column:1/-1"><h3>Service period</h3><small>For prepaid expenses, select the checkbox and both dates. To convert a saved card charge, <a href="?page=Prepaids&month={{month}}">open the existing purchase</a>.</small></div>{% endif %}{% if f.name == "vat_mode" %}<div style="grid-column:1/-1"><h3>Invoice VAT</h3><small>Choose VAT inclusive if the amount already includes VAT. Choose VAT exclusive only when entering the price before VAT. Automatic rate 12%. Enter the invoice’s exact VAT to override it.</small></div>{% endif %}<div>{{f.label_tag}}{{f}}{{f.errors}}<small>{{f.help_text}}</small>{% if f.name == "category" and not f.field.disabled %}<small><a href="?page=Accounts" target="_blank" rel="noopener">Manage categories ↗</a></small>{% endif %}</div>{% endfor %}</div>
 {% if form.php %}
 {% if form.vat_mode %}<small>Only mark VAT claimable after checking eligibility and the supporting invoice. For foreign purchases, enter the full PHP amount paid before separate fees.</small>
 <p class="hint" id="vat-preview" aria-live="polite"></p>{% endif %}
-<div class="hint" id="conversion"></div>
+<small>Wallet income and expenses use PHP accounting values. Leave the PHP field blank. For withdrawals enter actual PHP received, the original amount including deducted fees and the book rate.</small><div class="hint" id="conversion"></div>
 <label>Invoices, receipts or payment records<input type="file" name="files" multiple></label><small>Up to 5 MB per file. Private to the owner.</small>
 {% endif %}
 <div class="flex foot"><a href="{{base}}">Cancel</a><button name="action" value="save">Save changes</button></div>
@@ -109,7 +109,7 @@
       'Before VAT '+peso(php-taxPHP)+' · VAT '+peso(taxPHP)+' · Invoice total '+peso(php)+(cur==='PHP'?'':' ('+cur+' '+gross.toFixed(dp)+')');
   }
   hint.textContent=transfer?'Only the fee of '+peso(fee+(amount>0?php*Number(e.commission.value)/amount:0))+' counts as spending.':
-   (!php?'Enter the exact peso value from your bank.':(amount>0&&cur!=='PHP'?peso(php/gross)+' per '+cur+' · ':'')+(e.kind.value==='Income'?'Net deposit '+peso(php-fee):'Total debit '+peso(php+fee)));
+   (!php?'For wallets, leave this blank to calculate the accounting value.':(amount>0&&cur!=='PHP'?peso(php/gross)+' per '+cur+' · ':'')+(e.kind.value==='Income'?'Net deposit '+peso(php-fee):'Total debit '+peso(php+fee)));
  };
  f.addEventListener('input',update);update();
 })();
@@ -119,6 +119,14 @@
 {% if page == "Accounts" %}
 {% include "accounts26.html" %}
 {% endif %}
+{% if wallet_balances %}
+<section><div class="flex"><h2>Wallet balances · today</h2><a href="?page=Banks&add=bank">＋ Add wallet</a></div>
+<div class="metrics26">{% for w in wallet_balances %}<div>{{w.name}}<b>{{w.currency}} {{w.units_held|floatformat:"2g"}}</b><small>{% if w.fx %}Estimated ₱{{w.estimate|floatformat:"2g"}} · {{w.fx_date}}{% else %}Rate needed{% endif %}</small><br><a href="?page=Banks&add=bank&record={{w.pk}}">Balance settings</a></div>{% endfor %}</div>
+<small>Includes movements after the last dated balance. Opening funds are excluded from income.</small>
+{% if wallet_moves %}<div class="scroll26"><table><thead><tr><th>{{month}} · Activity</th><th>Wallet movement</th><th>Book rate</th><th>Accounting PHP</th><th>Bank deposit PHP</th><th>FX gain / loss</th></tr></thead><tbody>
+{% for e in wallet_moves %}<tr><td>{{e.day}} · {{e.title}}{% if e.in_snapshot %} · Included in snapshot{% endif %}</td><td>{{e.currency}} {% if e.kind != "Income" %}−{% endif %}{{e.wallet_units|floatformat:"2g"}}</td><td>{{e.wallet_rate|floatformat:"-8"}}</td><td>{{e.wallet_value|floatformat:"2g"}}</td><td>{% if e.kind == "Transfer" %}{{e.php|floatformat:"2g"}}{% else %}—{% endif %}</td><td>{{e.wallet_fx|floatformat:"2g"}}</td></tr>{% endfor %}
+</tbody></table></div>{% endif %}</section>
+{% elif page == "Banks" %}<p><a href="{{base}}&add=bank">＋ Set up a foreign currency wallet</a> · Edit an existing account to keep its recorded balance.</p>{% endif %}
 {% if missed %}<div class="hint"><a href="?page=Ledger&pending=1">{{missed|length}} payment{{missed|pluralize}} awaiting PHP amounts across all months →</a> · PHP bank fees are included. Foreign amounts await conversion.</div>{% endif %}
 
 {% if page == "Reports" %}
@@ -166,7 +174,7 @@ Expected payout<b>{% if peso.missing and not peso.count %}Rate needed{% else %}�
 {% endif %}
 {% if page == 'Reports' %}
 <section><div class="flex"><h2>Cash flow in PHP</h2><a class="outline" href="{{base}}&csv=1">Download {{first|date:"M"}} ledger CSV</a></div>
-<div class="table"><table><caption>Financed purchases enter cash flow on the transfer date. Principal reduces the card liability.</caption><tr><th>Month</th><th>Received</th><th>Paid</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.cash.income|floatformat:"2g"}}</td><td>{{c.cash.spent|floatformat:"2g"}}</td><td>{{c.cash.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
+<div class="table"><table><caption>Financed purchases enter cash flow on the transfer date. Principal reduces the card liability.</caption><tr><th>Month</th><th>Received</th><th>Paid</th><th>FX +/−</th><th>Net</th></tr>{% for c in charts reversed %}<tr><td>{{c.month}}{% if c.missing %}*{% endif %}</td><td>{{c.cash.income|floatformat:"2g"}}</td><td>{{c.cash.spent|floatformat:"2g"}}</td><td>{{c.cash.exchange|floatformat:"2g"}}</td><td>{{c.cash.net|floatformat:"2g"}}</td></tr>{% endfor %}</table></div></section>
 {% if actual_cards %}
 <section><div class="row26"><h2>Card payments · {{first|date:"F Y"}}</h2><b>₱{{card_total|floatformat:"2g"}} included in cash paid</b></div>
 {% for t in actual_cards %}<div class="line flex"><span>{{t.day}} · #{{t.pk}} · {{t.account.name}} → {{t.destination.name}}

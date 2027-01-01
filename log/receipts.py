@@ -3,6 +3,7 @@ from django import forms
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from . import wallets
 from .business import localday, audit, owner
 from .models import BankAccount, CashEntry, Invoice, InvoiceEvent, money
 
@@ -17,6 +18,9 @@ class ReceiptForm(forms.Form):
     def __init__(self,inv,data):
         self.inv=inv
         super().__init__(data,initial=dict(revision=inv.revision,day=localday(),amount=inv.balance))
+        if inv.currency!="PHP":
+            self.fields["php"].required=False
+            wallets.fields(self,invoice=inv)
         self.fields["amount"].label=f"Client payment before fees ({inv.currency})"
 
     def clean(self):
@@ -43,6 +47,11 @@ class ReceiptForm(forms.Form):
         self.commission=sum(self.parts.values())
         if amount<=self.commission:
             raise forms.ValidationError("Payment must exceed its share of fees.")
+        if d.get("account") and d["account"].wallet and self.bank:
+            raise forms.ValidationError("Record the bank fee on withdrawal.")
+        wallets.value(self,d,d["day"],inv.currency,amount-self.commission,inv)
+        if d.get("php") is None:
+            self.add_error("php","Enter the deposit or select a matching wallet.")
         if inv.currency=="PHP" and d["php"]!=amount-self.commission-self.bank:
             self.add_error("php",f"Expected PHP {amount-self.commission-self.bank}. Check the payment and fees.")
         return d
@@ -75,6 +84,7 @@ def payments(r,nav,admin_groups,month):
                 category="Client payments",kind="Income",currency=inv.currency,
                 title=f"{inv.client} · {inv.number} · Payment {len(history)+1}",
                 amount=d["amount"],day=d["day"],account=d["account"],
+                wallet_rate=d.get("wallet_rate"),in_snapshot=d.get("in_snapshot",False),
                 php=d["php"]+form.bank,fee=form.bank,commission=form.commission,
                 allocated_fees={k:str(v) for k,v in form.parts.items()})
             if sum(e.amount for e in history)+row.amount==inv.total:

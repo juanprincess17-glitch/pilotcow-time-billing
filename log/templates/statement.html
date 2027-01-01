@@ -7,6 +7,7 @@
 <h3>{% if recognized %}Recognized expenses{% else %}Less expenses posted{% endif %}</h3>
 {% for label,value,pct in summary.parts %}<div class="flex line">{{label}}<span>₱{{value}}</span></div>{% endfor %}
 <div class="flex line"><b>Total expenses</b><b class="minus">₱{{summary.spent|floatformat:"2g"}}</b></div>
+{% if summary.exchange %}<div class="flex line"><b>Realized wallet FX gain / loss</b><b>₱{{summary.exchange|floatformat:"2g"}}</b></div>{% endif %}
 <div class="flex hero" style="padding:18px;border-radius:14px;font-size:20px"><b>{% if summary.net < 0 %}Net loss{% else %}Net income{% endif %}</b><b>₱{{summary.net|floatformat:"2g"}}</b></div>
-<small style="margin-top:14px">{% if recognized %}Revenue uses posted receipts. Prepaid costs follow service months. Interest and fees follow confirmed due dates. Principal repayments reduce liabilities. {% if book.pending %}{{book.pending}} plan{{book.pending|pluralize}} awaiting statement.{% endif %}{% else %}Based on original ledger dates, including vendor charges. Excludes transfers between your accounts.{% endif %}</small>
+<small style="margin-top:14px">{% if recognized %}Revenue includes wallet credits at the confirmed accounting rate. Prepaid costs follow service months. Interest and fees follow confirmed due dates. Principal repayments reduce liabilities. {% if book.pending %}{{book.pending}} plan{{book.pending|pluralize}} awaiting statement.{% endif %}{% else %}Based on original ledger dates, including vendor charges. Excludes transfers between your accounts.{% endif %}</small>
 </section>
