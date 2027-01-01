@@ -625,7 +625,7 @@ def forms_for(r,kind,pk,first,today):
                 if due not in occurrences(sub,today+timedelta(days=366)):
                     raise Http404
                 obj=CashEntry(kind="Expense",title=sub.vendor,category="Software subscriptions",
-                              amount=sub.amount,currency=sub.currency,account=sub.account,
+                              amount=sub.amount,currency=sub.currency,account=sub.account if sub.account and not sub.account.archived else None,
                               subscription=sub,renewal=due,day=due)
         form=PaymentForm(data,instance=obj)
         if "prepay" in form.fields and "prepay" in r.GET:
@@ -801,7 +801,19 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         raise Http404
     action=r.POST.get("action")
     if r.method=="POST" and action!="save":
-        if action=="statement":
+        if action in ("close_account","restore_account") and page=="Banks":
+            closing = action=="close_account"
+            bank=get(BankAccount.objects.select_for_update(),pk=r.POST["account"],archived=not closing)
+            if r.POST.get("confirm")!="yes":
+                raise ValueError("Confirm the account change first.")
+            bank.archived=closing
+            bank.save(update_fields=["archived"])
+            label="Closed" if closing else "Restored"
+            audit(u,f"{label} account #{bank.pk} · {bank}")
+            messages.success(r,f"{label} {bank}. Transaction history and statements are preserved.")
+            if closing and Subscription.objects.filter(account=bank,state="Active").exists():
+                messages.warning(r,"Review subscriptions using this account and choose a new payment method.")
+        elif action=="statement":
             account=get(BankAccount,pk=r.POST["account"])
             attach(r,month,account=account)
         elif action=="remove":
@@ -957,6 +969,8 @@ def workspace(r,page,month,first,prev,nxt,nav,admin_groups,page_title):
         upcoming=pending_renewals(plans,paid_cycles(),first,nxt-timedelta(days=1))
         ap=payables(upcoming,first,today)
     if page=="Banks":
+        active_accounts=[b for b in accounts if not b.archived]
+        closed_accounts=[b for b in accounts if b.archived]
         for bank in accounts:
             bank.transactions=[e for e in rows if bank.pk in (e.account_id,e.destination_id)]
         rows=[e for e in rows if e.kind=="Transfer"]

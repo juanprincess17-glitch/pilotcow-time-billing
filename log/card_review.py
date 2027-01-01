@@ -219,7 +219,7 @@ def review(request,context):
     data = request.POST
     post = request.method=="POST"
     url = f"/?page=Prepaids&month={month}&statement="
-    cards = BankAccount.objects.filter(currency="PHP",is_credit_card=True)
+    cards = BankAccount.objects.filter(currency="PHP",is_credit_card=True,archived=False)
     history = [totals(b) for b in CardStatement.objects.select_related("card","transfer").prefetch_related(
         "payments__transfer").order_by("-month","-pk")]
     latest = {}

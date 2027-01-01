@@ -61,7 +61,7 @@ def value(form, data, day, currency, net, invoice=None, transfer=False, row=None
 
 
 def balances(today):
-    result = list(BankAccount.objects.filter(wallet=True).order_by("name"))
+    result = list(BankAccount.objects.filter(wallet=True,archived=False).order_by("name"))
     for account in result:
         balance = account.statement_balance or Decimal(0)
         entries = CashEntry.objects.filter(account=account, void=False,day__lte=today,
