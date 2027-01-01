@@ -78,3 +78,15 @@ class WalletTests(TestCase):
         self.assertEqual(self.client.post(url,dict(data,wallet_rate=59)).status_code,302)
         self.assertEqual(CashEntry.objects.get().php,4720)
         self.assertEqual(balances(self.day)[0].units_held,136)
+
+    def test_late_link_to_existing_balance_and_service_month(self):
+        self.wallet.statement_balance=111
+        self.wallet.save()
+        self.inv.month="2020-01"
+        self.inv.save(update_fields=["month"])
+        ExchangeRate.objects.filter(month=self.month,currency="PHP").delete()
+        ExchangeRate.objects.update_or_create(month=self.inv.month,currency="PHP",defaults={"units":58})
+        data=dict(day=self.day,revision=self.inv.revision,account=self.wallet.pk,amount=100,in_snapshot="on")
+        self.assertEqual(self.client.post(f"/?page=Ledger&receipt={self.inv.pk}",data).status_code,302)
+        self.assertEqual(CashEntry.objects.get().php,4640)
+        self.assertEqual(balances(self.day)[0].units_held,111)
